@@ -5,6 +5,16 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-11-28(오후): 답변 멈추기(0137)·확인할 일·지난 대화 찾기·답변 다시 받기·질문 고쳐 묻기·시민 상담 미리 물어보기·업무 앱 넷 — 마이그레이션 0137 운영 적용
+
+- 0137 운영 적용(코드보다 먼저, 사용자 "운영반영" — `conversations.stop_message_id uuid` 칸 확인, 운영 스키마 어긋남 없음: 표·뷰 70·칸 899·함수 37).
+- 코드 배포 `dpl_9MPdNGXPvd1dhBjAFQtxqXx6R3kR`(커밋 `5befbfb` + 문서 `aa44d58`, 2026-11-28 17:00 KST, `main` fast-forward). 가지 Preview(`dpl_ERgFSfkuX9VdKBaGk5a4WvrvuVka`) Ready 뒤 `main`. 전체 시험 506파일 5,657개 통과.
+- 되돌릴 때는 직전 `dpl_2G3nhWKKeq47rk3aKqAHXeFuexCh`(a5426a7) — 0137 칸은 남아도 옛 코드에 해가 없다.
+- 로그인 없이 새 API: `/api/conversations/{id}/stop`·`/last-turn`·`/api/my/attention`·`/api/conversations?q=` 401, `/api/admin/public-ask/test` 403(다른 관리자 라우트와 같음), uuid 아닌 id 404.
+- 앱 안 브라우저(관리자 로그인 상태, 읽기만): 지난 대화 찾기 '예산' — 서버 찾기 200·3건(내용에서 맞은 자리 포함), 확인할 일 200·0건이라 사이드바에 안 보임(설계대로).
+- **해 보지 않은 것**: 답변 멈추기·답변 다시 받기·질문 고쳐 묻기·시민 상담 미리 물어보기는 운영에 질문을 보내야 해(모델 비용·운영 기록) 눌러 보지 않음. 새 업무 앱 넷은 기존 기관에 아직 안 깔림(관리자 '기본 비서·앱 세트').
+- 실행기 heartbeat 17:00 KST, 최근 60분 critical·error 0건.
+
 ## 2026-11-28(새벽): 미들웨어 matcher 고침·기본 업무 앱 아홉·문서 근거 비서 둘·대시보드 새 기본 세트 띠 — 마이그레이션 없음
 
 - 코드 배포 `dpl_2G3nhWKKeq47rk3aKqAHXeFuexCh`(커밋 `9157048`·`a5426a7` + 문서 `3033c54`, 2026-11-28 00:50 KST, `main` fast-forward, 사용자 "운영반영"). 가지 Preview(`dpl_CMPVLRvkoadm5Qnu4yKLKna3GGGX`) Ready 뒤 `main`. 전체 시험 501파일 5,617개 통과, 운영 스키마 어긋남 없음.
