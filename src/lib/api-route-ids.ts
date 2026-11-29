@@ -151,6 +151,8 @@ export const API_ROUTES: readonly string[] = [
   'my-library/[id]/original',
   'my/attention',
   'my/password',
+  'my/prompts',
+  'my/prompts/[id]',
   'my/sign-ins',
   'my/stats',
   'noda/webhook',

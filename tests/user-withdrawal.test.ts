@@ -140,6 +140,7 @@ describe('withdrawUser — 순서', () => {
       'conversations.delete',
       'chat_attachments.delete',
       'my_library_files.delete',
+      'saved_prompts.delete',
       'app_schedules.delete',
       'app_webhooks.update',
       'agents.select',

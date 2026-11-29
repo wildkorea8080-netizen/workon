@@ -12,6 +12,8 @@ import DocTagFilter from './DocTagFilter';
 import { isBasisDate } from '@/lib/chat-basis-date';
 import { useFileAttachments } from './useFileAttachments';
 import ReusableFilePicker from './ReusableFilePicker';
+import SavedPromptPicker from './SavedPromptPicker';
+import { insertPrompt } from '@/lib/saved-prompts-spec';
 import AnswerFeedback from './AnswerFeedback';
 import type { MessageFeedback } from '@/lib/message-feedback-spec';
 import type { Agent, RetrievedChunk } from '@/lib/db';
@@ -1062,6 +1064,7 @@ export default function ChatInterface({
             </button>
           )}
           {canAttachFiles && <ReusableFilePicker disabled={isLoading} onPick={fileAttach.addReused} />}
+          <SavedPromptPicker disabled={isLoading} current={inputMessage} onPick={(body) => { setInputMessage((cur) => insertPrompt(cur, body)); textareaRef.current?.focus(); }} />
           <textarea
             ref={textareaRef}
             value={inputMessage}
