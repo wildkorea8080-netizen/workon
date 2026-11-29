@@ -5,6 +5,13 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-11-29(아침): 자주 쓰는 문구 — 마이그레이션 0138 운영 적용
+
+- 0138 운영 적용(코드보다 먼저, 사용자 "운영반영" — `saved_prompts` 표·RLS 켬·정책 없음·anon/authenticated 권한 없음·(user_id, title) 유일 색인 확인, 운영 스키마 어긋남 없음).
+- 코드 배포 `dpl_7dmP8YsCqYwk2XBi11x7ShePaXYc`(커밋 `49e272c` + 문서 `d106788`, 2026-11-29 09:31 KST, `main` fast-forward). 가지 Preview(`workon-d6hqtif2j`) Ready 뒤 `main`. 전체 시험 507파일 5,668개 통과.
+- 확인: 새 API 로그인 없이 401(uuid 아닌 id 404), 실행기 09:30 KST 정상, 최근 60분 critical/error 없음. 앱 안 브라우저(관리자 세션, 읽기만)로 대화 입력창 '문구' 단추 → 목록 200·0개 '저장한 문구가 없습니다', 입력이 비면 저장 단추 막힘. 저장·지우기는 운영에서 눌러 보지 않음.
+- 되돌릴 때는 직전 `dpl_9MPdNGXPvd1dhBjAFQtxqXx6R3kR`(aa44d58) — 0138 표는 남아도 옛 코드에 해가 없다.
+
 ## 2026-11-28(오후): 답변 멈추기(0137)·확인할 일·지난 대화 찾기·답변 다시 받기·질문 고쳐 묻기·시민 상담 미리 물어보기·업무 앱 넷 — 마이그레이션 0137 운영 적용
 
 - 0137 운영 적용(코드보다 먼저, 사용자 "운영반영" — `conversations.stop_message_id uuid` 칸 확인, 운영 스키마 어긋남 없음: 표·뷰 70·칸 899·함수 37).
