@@ -27,7 +27,8 @@ describe('대화 화면은 따라가기 판정을 쓴다', () => {
     // 맨 아래로 내리는 호출은 따라가기 판정 뒤에만 있다
     const calls = src.match(/[^\n]*messagesEndRef\.current\?\.scrollIntoView[^\n]*/g) ?? [];
     expect(calls.length).toBeGreaterThan(0);
-    for (const line of calls) expect(line).toContain('followRef.current');
+    // 예외: 직원이 '맨 아래로' 단추를 눌렀을 때(followBottom)
+    for (const line of calls) expect(/followRef\.current|followBottom\(\)/.test(line)).toBe(true);
   });
   it('스크롤할 때 따라가기 여부를 다시 정한다', () => {
     expect(src).toContain('onScroll');

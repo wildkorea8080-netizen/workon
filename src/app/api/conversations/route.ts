@@ -33,11 +33,14 @@ export async function GET(request: NextRequest) {
     const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, rawLimit)) : 20;
     const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
 
-    // 사용자의 대화 목록 조회
-    const { data: conversations, error } = await supabaseAdmin
+    // 사용자의 대화 목록 조회 — 대화 목록 화면만 `?pinned=first`로 고정한 대화를 먼저(0139, 오래돼도 첫 쪽에 온다).
+    // 그 밖(첫 화면의 '마지막으로 쓴 비서' 등)은 예전처럼 최근에 쓴 순이다
+    let listQuery = supabaseAdmin
       .from('conversations')
-      .select('id, title, created_at, updated_at, is_shared, agent:agents(id, name)')
-      .eq('user_id', session.user.id)
+      .select('id, title, created_at, updated_at, is_shared, pinned_at, agent:agents(id, name)')
+      .eq('user_id', session.user.id);
+    if (searchParams.get('pinned') === 'first') listQuery = listQuery.order('pinned_at', { ascending: false, nullsFirst: false });
+    const { data: conversations, error } = await listQuery
       .order('updated_at', { ascending: false })
       .range(offset, offset + limit - 1);
 

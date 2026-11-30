@@ -54,9 +54,10 @@ describe('화면 (원본)', () => {
 
   it('대화 목록 — 못 읽으면 대화가 없습니다 대신 알린다', () => {
     const src = read('src/components/layout/Sidebar.tsx');
-    expect(src).toContain("const result = await fetchOkJson<{ data?: Conversation[] }>('/api/conversations?limit=80');");
+    expect(src).toContain('const result = await fetchOkJson<{ data?: Conversation[] }>(conversationPageUrl(0));');
     expect(src).toContain('setUnread(!result);');
-    expect(src).toContain('if (result) setConversations(result.data ?? []);');
+    // 못 읽었을 때 목록을 비우지 않는다(앞서 읽은 것을 그대로)
+    expect(src).toMatch(/if \(result\) \{\s*setConversations\(result\.data \?\? \[\]\);/);
     expect(src).toContain("{emptyListText(unread, '대화가 없습니다.', '대화 목록을')}");
   });
 });

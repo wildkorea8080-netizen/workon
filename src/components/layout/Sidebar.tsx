@@ -1,5 +1,7 @@
 'use client';
 
+import { appendConversationPage, conversationPageUrl, LOAD_MORE_FAILED, LOAD_MORE_LABEL, mayHaveMore } from '@/lib/conversation-page';
+import { setPendingJump } from '@/lib/chat-jump';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { isImeComposing } from '@/lib/ime';
@@ -7,6 +9,7 @@ import { MAX_CONVERSATION_TITLE } from '@/lib/conversation-title';
 import { actionErrorText, emptyListText, fetchOkJson, serverErrorText } from '@/lib/ok-json';
 import { latestGate } from '@/lib/latest-request';
 import { searchActive, SEARCH_FAILED } from './conversation-search-ui';
+import { splitPinned } from '@/lib/conversation-pin';
 
 interface Conversation {
   id: string;
@@ -15,6 +18,8 @@ interface Conversation {
   updated_at: string;
   /** 공유 중인지. 목록에서 바로 알아야 링크 복사와 중단을 구분해 보여줄 수 있다. */
   is_shared?: boolean;
+  /** 고정한 때(0139) — 있으면 목록 맨 위 '고정한 대화'에 */
+  pinned_at?: string | null;
   agent?: { name: string } | null;
 }
 
@@ -79,12 +84,39 @@ export default function Sidebar({
     setTimeout(() => setToast(null), 2500);
   }, []);
 
+  // 더 보기(2026-12-01, `conversation-page.ts`) — 다음 쪽이 있을 수 있는지·읽는 중·못 읽음
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const pageGate = useRef(latestGate());
+
   const load = useCallback(async () => {
-    const result = await fetchOkJson<{ data?: Conversation[] }>('/api/conversations?limit=80');
+    // 처음부터 다시 읽으면 읽는 중이던 다음 쪽은 버린다
+    pageGate.current.begin();
+    setLoadingMore(false);
+    setMoreFailed(false);
+    const result = await fetchOkJson<{ data?: Conversation[] }>(conversationPageUrl(0));
     setUnread(!result);
-    if (result) setConversations(result.data ?? []);
+    if (result) {
+      setConversations(result.data ?? []);
+      setHasMore(mayHaveMore((result.data ?? []).length));
+    }
     setLoading(false);
   }, []);
+
+  const loadMore = async () => {
+    if (loadingMore) return;
+    const ticket = pageGate.current.begin();
+    setLoadingMore(true);
+    setMoreFailed(false);
+    const result = await fetchOkJson<{ data?: Conversation[] }>(conversationPageUrl(conversations.length));
+    if (!pageGate.current.isLatest(ticket)) return;
+    setLoadingMore(false);
+    if (!result) { setMoreFailed(true); return; }
+    const page = result.data ?? [];
+    setConversations(prev => appendConversationPage(prev, page));
+    setHasMore(mayHaveMore(page.length));
+  };
 
   useEffect(() => { load(); }, [load, refreshTrigger]);
 
@@ -125,6 +157,28 @@ export default function Sidebar({
       if (selectedConversationId === id) onNewConversation();
     } catch {
       alert('삭제에 실패했습니다.');
+    }
+  };
+
+  // 대화 고정(2026-11-30) — 서버가 바꾼 뒤에만 목록을 고친다
+  const handleTogglePin = async (c: Conversation, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const pinned = !c.pinned_at;
+    try {
+      const res = await fetch(`/api/conversations/${c.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinned }),
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok || !result?.ok) {
+        showToast(serverErrorText(result, pinned ? '고정하지 못했습니다.' : '고정을 풀지 못했습니다.'));
+        return;
+      }
+      const at: string | null = typeof result.data?.pinned_at === 'string' ? result.data.pinned_at : null;
+      patchLists(prev => prev.map(x => x.id === c.id ? { ...x, pinned_at: at } : x));
+    } catch {
+      showToast(pinned ? '고정하지 못했습니다.' : '고정을 풀지 못했습니다.');
     }
   };
 
@@ -210,11 +264,17 @@ export default function Sidebar({
     ? (searchHits ?? [])
     : conversations.filter(c => c.title.toLowerCase().includes(searchTerm.toLowerCase()));
 
+  // 고정한 대화는 맨 위에 따로, 나머지는 최근에 쓴 날로 묶는다
+  const { pinned: pinnedList, rest } = splitPinned(filtered);
   const grouped = GROUP_ORDER.reduce<Record<DateGroup, Conversation[]>>(
     (acc, g) => { acc[g] = []; return acc; },
     {} as Record<DateGroup, Conversation[]>
   );
-  filtered.forEach(c => { grouped[getDateGroup(c.updated_at)].push(c); });
+  rest.forEach(c => { grouped[getDateGroup(c.updated_at)].push(c); });
+  const sections: { label: string; items: Conversation[] }[] = [
+    { label: '고정한 대화', items: pinnedList },
+    ...GROUP_ORDER.map(g => ({ label: g, items: grouped[g] })),
+  ];
 
   const userName = session?.user?.name || session?.user?.email?.split('@')[0] || '사용자';
   const userInitial = userName.slice(0, 1).toUpperCase();
@@ -269,10 +329,15 @@ export default function Sidebar({
                   <ConvItem
                     c={c}
                     selected={selectedConversationId === c.id}
-                    onSelect={() => onConversationSelect(c.id)}
+                    onSelect={() => {
+                      // 내용에서 찾은 대화는 열 때 찾은 자리로(2026-11-30, `chat-jump.ts`)
+                      if (c.snippet) setPendingJump(c.id, searchTerm);
+                      onConversationSelect(c.id);
+                    }}
                     onDelete={handleDelete}
                     onShare={handleShare}
                     onUnshare={handleUnshare}
+                    onTogglePin={handleTogglePin}
                     onStartRename={startRename}
                     renamingId={renamingId}
                     renameValue={renameValue}
@@ -294,13 +359,13 @@ export default function Sidebar({
         ) : filtered.length === 0 ? (
           <p className="text-slate-400 text-xs text-center py-6">{emptyListText(unread, '대화가 없습니다.', '대화 목록을')}</p>
         ) : (
-          GROUP_ORDER.map(group =>
-            grouped[group].length > 0 ? (
-              <div key={group}>
+          sections.map(({ label, items }) =>
+            items.length > 0 ? (
+              <div key={label}>
                 <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-widest px-1 mb-1">
-                  {group}
+                  {label}
                 </p>
-                {grouped[group].map(c => (
+                {items.map(c => (
                   <ConvItem
                     key={c.id}
                     c={c}
@@ -309,6 +374,7 @@ export default function Sidebar({
                     onDelete={handleDelete}
                     onShare={handleShare}
                     onUnshare={handleUnshare}
+                    onTogglePin={handleTogglePin}
                     onStartRename={startRename}
                     renamingId={renamingId}
                     renameValue={renameValue}
@@ -320,6 +386,15 @@ export default function Sidebar({
               </div>
             ) : null
           )
+        )}
+        {/* 이전 대화 더 보기 — 찾기 중이 아니고 다음 쪽이 있을 수 있을 때 */}
+        {!serverSearch && !loading && hasMore && (
+          <div className="px-1 pt-1 text-center">
+            {moreFailed && <p role="alert" className="mb-1 text-[11px] text-amber-700">{LOAD_MORE_FAILED}</p>}
+            <button type="button" onClick={() => void loadMore()} disabled={loadingMore} className="w-full rounded-lg border border-slate-200 py-1.5 text-xs text-slate-600 hover:border-ws-accent hover:text-ws-accent-text disabled:opacity-50">
+              {loadingMore ? '불러오는 중...' : LOAD_MORE_LABEL}
+            </button>
+          </div>
         )}
       </div>
 
@@ -351,6 +426,7 @@ interface ConvItemProps {
   onDelete: (id: string, e: React.MouseEvent) => void;
   onShare: (id: string, e: React.MouseEvent) => void;
   onUnshare: (id: string, e: React.MouseEvent) => void;
+  onTogglePin: (c: Conversation, e: React.MouseEvent) => void;
   onStartRename: (c: Conversation, e: React.MouseEvent) => void;
   renamingId: string | null;
   renameValue: string;
@@ -360,7 +436,7 @@ interface ConvItemProps {
 }
 
 function ConvItem({
-  c, selected, onSelect, onDelete, onShare, onUnshare, onStartRename,
+  c, selected, onSelect, onDelete, onShare, onUnshare, onTogglePin, onStartRename,
   renamingId, renameValue, onRenameChange, onRenameSubmit, onRenameCancel,
 }: ConvItemProps) {
   const isRenaming = renamingId === c.id;
@@ -396,6 +472,7 @@ function ConvItem({
           <p className={`text-xs truncate leading-tight ${selected ? 'text-ws-accent-text font-semibold' : 'text-slate-700'}`}>
             {/* 공유 중인 대화를 목록에서 알아볼 수 있어야 한다. 마우스를 올려야
                 아이콘이 보이는 구조라 표시가 없으면 공유 사실을 잊는다. */}
+            {c.pinned_at && <span className="mr-1" title="고정한 대화">📌</span>}
             {c.is_shared && <span className="text-emerald-600 mr-1" title="공유 중">🔗</span>}
             {c.title}
           </p>
@@ -405,6 +482,19 @@ function ConvItem({
       {/* 호버 액션 아이콘 */}
       {!isRenaming && (
         <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
+          {/* 고정 — 자주 다시 여는 대화를 목록 맨 위에(0139) */}
+          <button
+            onClick={e => onTogglePin(c, e)}
+            className={`w-5 h-5 flex items-center justify-center rounded hover:bg-slate-100 transition-colors ${
+              c.pinned_at ? 'text-ws-accent-text' : 'text-slate-400 hover:text-slate-700'
+            }`}
+            title={c.pinned_at ? '고정 풀기' : '맨 위에 고정'}
+            aria-label={c.pinned_at ? '고정 풀기' : '맨 위에 고정'}
+          >
+            <svg className="w-3 h-3" fill={c.pinned_at ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 5a2 2 0 012-2h10a2 2 0 012 2v16l-7-3.5L5 21V5z" />
+            </svg>
+          </button>
           {/* 이름 변경 */}
           <button
             onClick={e => onStartRename(c, e)}

@@ -27,6 +27,7 @@ import { attachmentRequestError, toTurnAttachments } from './attachments';
 import type { RetrievedChunk } from '@/lib/db';
 import { buildSystemPrompt, buildUserContent, storedUserContent } from './prompt';
 import { HistoryReadError, loadHistory } from './history';
+import { QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
 import { validateAppDefinition, renderAppInput, appOutputInstruction, appLookupAgentIds, APP_MAX_FILES } from '@/lib/apps/definition';
 import { checkLookupAgents } from '@/lib/apps/app-doc-lookup';
 import { appAttachmentMaterial } from '@/lib/apps/attachment-context';
@@ -204,6 +205,8 @@ export async function prepareTurn(
     message = input.message;
     appStepInputs = input.inputs;
   }
+  // 질문 길이 상한(2026-11-30) — 입력형 앱은 입력 항목마다 따로 잰다
+  if (!appStepInputs && questionLength(message) > QUESTION_MAX_CHARS) return reject(questionTooLongMessage(questionLength(message)), 400);
   // 문서함에서 고른 문서(2026-11-05) — 새 앱 실행에서만, 앱이 허용할 때만. 읽기는 대화를 만들기 전에(아래)
   const libraryIds = parseLibraryIds(body.app_document_ids);
   if (libraryIds === null) return reject('고른 문서를 확인해 주세요.', 400);

@@ -2,6 +2,7 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import type { LlmMessage } from '@/lib/llm/types';
 import { HISTORY_MESSAGE_LIMIT } from './types';
+import { fitHistory } from '@/lib/chat-limits';
 
 /**
  * 최신순으로 받은 행을 시간순으로 되돌리고, 모델이 받을 수 있는 꼴로 다듬는다.
@@ -16,7 +17,8 @@ export function trimHistory(rowsNewestFirst: { role: string; content: string | n
 
   // Claude는 user 메시지로 시작해야 한다
   while (history.length > 0 && history[0].role !== 'user') history.shift();
-  return history;
+  // 글자 수 예산 안으로(2026-11-30) — 긴 글이 쌓여 모델 입력 한도를 넘으면 그 대화의 다음 질문이 모두 오류로 끝났다
+  return fitHistory(history);
 }
 
 /**

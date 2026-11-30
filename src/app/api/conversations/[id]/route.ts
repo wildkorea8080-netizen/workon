@@ -5,6 +5,7 @@ import { deleteConversationFiles } from '@/lib/generated-files';
 import { deleteConversationAttachments } from '@/lib/attachments/store';
 import { loadConversationFeedback } from '@/lib/message-feedback';
 import { cleanConversationTitle, MAX_CONVERSATION_TITLE } from '@/lib/conversation-title';
+import { MAX_PINNED_CONVERSATIONS, PIN_LIMIT_MESSAGE, pinnedFromBody } from '@/lib/conversation-pin';
 
 // .single()이 '행 없음'일 때 주는 코드 — 그 밖의 오류는 못 읽은 것이다(2026-11-19)
 const NO_ROW = 'PGRST116';
@@ -90,6 +91,9 @@ export async function PUT(
 
     const conversationId = params.id;
     const body = await request.json().catch(() => null);
+    // 대화 고정(2026-11-30, 0139) — `{ pinned }`면 고정한 때만 바꾼다(최근에 쓴 때·이름은 그대로)
+    const pinned = pinnedFromBody(body);
+    if (pinned !== null) return setPinned(session.user.id, conversationId, pinned);
     // 글이 아니거나 비었거나 너무 긴 이름은 받지 않는다 — 사이드바·공개 공유 화면에 그대로 실린다(2026-11-19)
     const title = cleanConversationTitle((body as { title?: unknown } | null)?.title);
     if (!title) {
@@ -130,6 +134,40 @@ export async function PUT(
       { status: 500 }
     );
   }
+}
+
+async function setPinned(userId: string, conversationId: string, pinned: boolean) {
+  if (pinned) {
+    // 이미 고정한 다른 대화 수 — 못 세면 고정하지 않는다
+    const { count, error: countError } = await supabaseAdmin
+      .from('conversations')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId)
+      .not('pinned_at', 'is', null)
+      .neq('id', conversationId);
+    if (countError || count === null) {
+      console.error('고정한 대화 세기 오류:', countError?.code ?? 'unknown');
+      return NextResponse.json({ ok: false, error: { message: '지금 고정하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' } }, { status: 503 });
+    }
+    if (count >= MAX_PINNED_CONVERSATIONS) {
+      return NextResponse.json({ ok: false, error: { message: PIN_LIMIT_MESSAGE } }, { status: 409 });
+    }
+  }
+  const { data, error } = await supabaseAdmin
+    .from('conversations')
+    .update({ pinned_at: pinned ? new Date().toISOString() : null })
+    .eq('id', conversationId)
+    .eq('user_id', userId)
+    .select('id, pinned_at')
+    .maybeSingle();
+  if (error) {
+    console.error('대화 고정 오류:', error.code ?? 'unknown');
+    return NextResponse.json({ ok: false, error: { message: pinned ? '고정하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' : '고정을 풀지 못했습니다. 잠시 뒤 다시 시도해 주세요.' } }, { status: 500 });
+  }
+  if (!data) {
+    return NextResponse.json({ ok: false, error: { message: '대화를 찾을 수 없습니다.' } }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, data });
 }
 
 export async function DELETE(

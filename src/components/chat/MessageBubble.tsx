@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 // GFM 표 지원. 없으면 표가 문단으로 취급돼 파이프 문자가 그대로 보이고,
 // HTML이 줄바꿈을 공백으로 접어 한 줄로 뭉개진다. HWP 표를 마크다운으로
@@ -17,6 +17,9 @@ import { docTagsNote } from '@/lib/chat-doc-tags';
 import { basisDateNote } from '@/lib/chat-basis-date';
 import { NUMBER_RECHECK_NOTE, type RecheckedNumber } from '@/lib/assistant/number-research';
 import { STOPPED_NOTE } from '@/lib/assistant/stop-spec';
+import { answerCharCount, copyAnswer, COPY_FAILED_TEXT } from '@/lib/answer-copy';
+import { CHAR_COUNT_BUTTON_TEXT, charCountLabel } from '@/lib/char-count';
+import { QUOTE_BUTTON_TEXT, selectedTextWithin } from '@/lib/chat-quote';
 
 interface ToolLink {
   title: string;
@@ -63,25 +66,56 @@ interface MessageBubbleProps {
   onSkipDocuments?: () => void;
   /** 출처 칩·답변 속 [n]을 누르면 오른쪽 근거 창을 연다 */
   onOpenSource?: (source: RetrievedChunk) => void;
+  /** 답변 일부를 고르면 '이 부분으로 묻기' — 고른 글을 입력창에 인용으로 넣는다(2026-11-29) */
+  onQuote?: (text: string) => void;
   error?: string;
 }
 
 export default function MessageBubble({
   role, content, imagePreviews, attachments, sources, links, files, numberCheck, numberRechecked,
-  documentsSkipped, docTags, basisDate, stopped, badge, refusal, refusalDisabled, onRetry, onSkipDocuments, onOpenSource, error,
+  documentsSkipped, docTags, basisDate, stopped, badge, refusal, refusalDisabled, onRetry, onSkipDocuments, onOpenSource, onQuote, error,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  // 글자 수 — 누를 때 센다(흘러나오는 동안 매번 세지 않게). 센 뒤 글이 바뀌면 다시 누르게 숨긴다
+  const [counted, setCounted] = useState<{ of: string; label: string } | null>(null);
+  // 답변 일부 고르기 — 고른 글 아래에 단추를 띄운다(화면 기준 좌표, 내리면 닫음)
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [quoteAt, setQuoteAt] = useState<{ top: number; left: number; text: string } | null>(null);
+  const readSelection = useCallback(() => {
+    if (!onQuote) return;
+    const sel = typeof window === 'undefined' ? null : window.getSelection();
+    const text = selectedTextWithin(sel, bodyRef.current);
+    if (!sel || !text) { setQuoteAt(null); return; }
+    const rect = sel.getRangeAt(0).getBoundingClientRect();
+    setQuoteAt({ top: rect.bottom + 6, left: Math.max(8, rect.left), text });
+  }, [onQuote]);
+  useEffect(() => {
+    if (!quoteAt) return;
+    const onChange = () => { const sel = window.getSelection(); if (!sel || sel.isCollapsed) setQuoteAt(null); };
+    const close = () => setQuoteAt(null);
+    document.addEventListener('selectionchange', onChange);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('selectionchange', onChange);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [quoteAt]);
   const isUser = role === 'user';
   // 답변 속 [n] → 근거 창 단추. 출처에 있는 번호만 바꾸고 저장된 글은 그대로 둔다
   const sourceByNumber = new Map((sources ?? []).map((s) => [sourceNumber(s), s] as const));
   const shownContent = !isUser && sourceByNumber.size > 0 ? linkCitations(content, new Set(sourceByNumber.keys())) : content;
 
+  // 한글·메일에 붙이면 표·굵게가 서식으로 들어가게 두 벌로 담는다(마크다운 기호를 그대로 붙이지 않음)
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(content);
+    const ok = await copyAnswer(content);
+    setCopyFailed(!ok);
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch { /* ignore */ }
+    }
   };
 
   return (
@@ -180,7 +214,12 @@ export default function MessageBubble({
               <span className="font-semibold">오류: </span>{error}
             </div>
           ) : (
-            <div className={`prose prose-sm max-w-none ${isUser ? 'prose-invert' : ''}`}>
+            <div
+              ref={bodyRef}
+              onMouseUp={onQuote ? readSelection : undefined}
+              onKeyUp={onQuote ? readSelection : undefined}
+              className={`prose prose-sm max-w-none ${isUser ? 'prose-invert' : ''}`}
+            >
               <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 components={{
@@ -338,11 +377,33 @@ export default function MessageBubble({
           </div>
         )}
 
+        {/* 고른 글 아래 '이 부분으로 묻기' — 누르기 전에 고르기가 풀리지 않게 mousedown을 막는다 */}
+        {onQuote && quoteAt && (
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              onQuote(quoteAt.text);
+              window.getSelection()?.removeAllRanges();
+              setQuoteAt(null);
+            }}
+            style={{ position: 'fixed', top: quoteAt.top, left: quoteAt.left }}
+            className="z-40 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-white shadow-lg hover:bg-slate-700"
+          >
+            {QUOTE_BUTTON_TEXT}
+          </button>
+        )}
+
         {/* 복사 버튼 (AI 응답만) */}
+        {!isUser && !error && content && copyFailed && (
+          <p role="alert" className="mt-1.5 text-xs text-red-600">{COPY_FAILED_TEXT}</p>
+        )}
         {!isUser && !error && content && (
+          <div className="mt-1.5 flex items-center gap-3">
           <button
             onClick={handleCopy}
-            className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
+            title="한글·메일에 붙이면 표와 굵은 글씨가 그대로 들어갑니다"
+            className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
           >
             {copied ? (
               <>
@@ -360,6 +421,19 @@ export default function MessageBubble({
               </>
             )}
           </button>
+          {counted?.of === content ? (
+            <span className="text-xs text-slate-500" title="복사해 붙일 글 기준(줄바꿈은 빼고 셈)">{counted.label}</span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setCounted({ of: content, label: charCountLabel(answerCharCount(content)) })}
+              title="복사해 붙일 글의 글자 수를 셉니다"
+              className="text-xs text-slate-400 hover:text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
+            >
+              {CHAR_COUNT_BUTTON_TEXT}
+            </button>
+          )}
+          </div>
         )}
       </div>
 

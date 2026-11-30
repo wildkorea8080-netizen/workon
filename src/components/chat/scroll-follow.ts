@@ -9,3 +9,8 @@ export const FOLLOW_THRESHOLD_PX = 80;
 export function isNearBottom(el: { scrollHeight: number; scrollTop: number; clientHeight: number }): boolean {
   return el.scrollHeight - el.scrollTop - el.clientHeight < FOLLOW_THRESHOLD_PX;
 }
+
+/** 위로 올려 읽는 동안 뜨는 '맨 아래로' 단추의 글 — 답을 받는 중이면 이어 보기 */
+export function jumpLabel(streaming: boolean): string {
+  return streaming ? '↓ 답 이어 보기' : '↓ 맨 아래로';
+}

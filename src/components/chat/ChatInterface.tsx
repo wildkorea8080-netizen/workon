@@ -1,10 +1,15 @@
 'use client';
 
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { findJumpTarget, JUMP_HIGHLIGHT_MS, jumpDomId, takePendingJump } from '@/lib/chat-jump';
+import { canRetryTurn, retryRequest, RETRY_TURN_LABEL, type TurnFailure } from '@/lib/chat-retry';
+import { PASTE_AS_FILE_LABEL, pastedTextFile, QUESTION_COUNT_FROM, QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
+import { useState, useRef, useEffect, useCallback, type DragEvent } from 'react';
 import { actionErrorText, requestJson, serverErrorText } from '@/lib/ok-json';
 import { useBranding } from '@/lib/use-branding';
+import { useSession } from 'next-auth/react';
+import { draftKey, draftOnSwitch, loadDraft, pruneDrafts, removeDraft, saveDraft } from '@/lib/chat-draft';
 import MessageBubble from './MessageBubble';
-import { isNearBottom } from './scroll-follow';
+import { isNearBottom, jumpLabel } from './scroll-follow';
 import { fetchConversation, loadStep, prevAfterDiscard } from '@/lib/conversation-load';
 import SourcePanel from './SourcePanel';
 import { PendingFileChips, ConversationAttachments } from './AttachmentChips';
@@ -29,6 +34,7 @@ import {
   type ChatImage,
 } from '@/lib/chat-images';
 import { fileToChatImage } from '@/lib/image-resize';
+import { ATTACH_BUSY_TEXT, hasDraggedFiles, pastedFiles } from '@/lib/chat-drop';
 import { connectorShortLabel } from '@/lib/connector-labels';
 import { connectorIdsOf } from '@/lib/agent-form';
 import { acceptsChatImages, acceptsChatFiles, hasDocSearch } from '@/lib/capabilities/settings';
@@ -40,6 +46,12 @@ import { canRegenerate, REDO_FAILED } from './redo-turn';
 import { STOP_FAILED, STOPPED_EMPTY_TEXT } from '@/lib/assistant/stop-spec';
 import AnswerRevision from './AnswerRevision';
 import AnswerExport from './AnswerExport';
+import { insertQuote } from '@/lib/chat-quote';
+import { signalAnswerFinished } from '@/lib/tab-signal';
+import { dayDivider, lastKnownTime, messageTime } from '@/lib/chat-time';
+import { copyAnswer, COPY_FAILED_TEXT } from '@/lib/answer-copy';
+import { conversationMarkdown, CONVERSATION_COPIED_TEXT } from './conversation-copy';
+import { cutTarget, hasSavedAnswer, STREAM_CUT_GAVE_UP, STREAM_CUT_MAX_CHECKS, STREAM_CUT_MESSAGE, STREAM_CUT_POLL_MS, type StreamCut } from '@/lib/stream-cut';
 
 interface ToolLink {
   title: string;
@@ -54,6 +66,8 @@ interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  /** 저장된 시각(또는 이번에 보낸 때) — 날짜 구분선·질문 시각(2026-11-30, `chat-time.ts`) */
+  createdAt?: string;
   /** 사용자가 이 메시지에 붙인 이미지 미리보기 (blob URL) */
   imagePreviews?: string[];
   /** 사용자가 이 메시지에 붙인 파일 (이름만 남는다) */
@@ -76,6 +90,8 @@ interface Message {
   /** 참고 문서를 불러오지 못해 거절된 안내 말풍선 — 다시 묻기·일반 답변 단추가 붙는다 */
   refusal?: boolean;
   error?: string;
+  /** 다시 보낼 수 있는 실패(2026-11-30, `chat-retry.ts`) — 마지막 말풍선이면 '다시 보내기' 단추 */
+  retryable?: boolean;
   /** 직원이 도중에 멈춘 답(2026-11-28) */
   stopped?: boolean;
   /** 저장된 답변의 DB id — 평가할 수 있다(불러온 답변은 id, 방금 받은 답변은 done의 message_id) */
@@ -190,6 +206,12 @@ export default function ChatInterface({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   /** 맨 아래를 따라 내릴지 — 사용자가 위로 올려 읽으면 false */
   const followRef = useRef(true);
+  // '맨 아래로' 단추(2026-11-30) — 위로 올려 읽는 동안만 보인다. 예전엔 따라 내리기를 멈춘 뒤 돌아갈 길이 스크롤뿐이었다
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  function followBottom() {
+    followRef.current = true;
+    setAwayFromBottom(false);
+  }
   // '답변 다시 받기·질문 고쳐 묻기'(2026-11-28) — 마지막 턴을 지우는 중·실패 글
   const [redoBusy, setRedoBusy] = useState(false);
   const [redoError, setRedoError] = useState<string | null>(null);
@@ -197,6 +219,15 @@ export default function ChatInterface({
   const stopTargetRef = useRef<{ conversationId: string; messageId: string } | null>(null);
   const [stopState, setStopState] = useState<'idle' | 'ready' | 'stopping'>('idle');
   const [stopError, setStopError] = useState<string | null>(null);
+  // 끊긴 답 불러오기(2026-11-30, `stream-cut.ts`) — 연결이 끊긴 답. 저장되면 대화를 다시 읽는다
+  const [streamCut, setStreamCut] = useState<(StreamCut & { bubbleId: string }) | null>(null);
+  // 대화 전체 복사(2026-11-30, `conversation-copy.ts`) — 복사했다/못 했다는 글
+  const [copyAllNote, setCopyAllNote] = useState<string | null>(null);
+  async function copyWholeConversation() {
+    const ok = await copyAnswer(conversationMarkdown(messages));
+    setCopyAllNote(ok ? CONVERSATION_COPIED_TEXT : COPY_FAILED_TEXT);
+  }
+  useEffect(() => { setCopyAllNote(null); }, [conversationId]);
   /** 오른쪽 근거 창에 연 근거. 다른 대화를 열면 닫는다 */
   const [openSource, setOpenSource] = useState<RetrievedChunk | null>(null);
   const closeSource = useCallback(() => setOpenSource(null), []);
@@ -204,6 +235,8 @@ export default function ChatInterface({
   const prevConvIdRef = useRef<string | null>(null);
   // 문서를 불러오지 못해 거절된 요청 - 안내의 '다시 묻기'가 이 요청을 그대로 다시 보낸다
   const refusedRequestRef = useRef<TurnRequest | null>(null);
+  // 실패한 답의 요청(2026-11-30) — 말풍선 아래 '다시 보내기'가 똑같이 다시 보낸다
+  const failedRequestRef = useRef<{ req: TurnRequest; skipDocuments: boolean } | null>(null);
 
   useEffect(() => {
     fetch('/api/models')
@@ -223,11 +256,50 @@ export default function ChatInterface({
     if (followRef.current) messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
   }, [messages]);
 
+  // 찾은 자리로 가기 — 그 메시지가 그려지면 가운데로 내리고 잠깐 표시한 뒤 표시를 뗀다
+  const [jumpTarget, setJumpTarget] = useState<string | null>(null);
+  useEffect(() => {
+    if (!jumpTarget) return;
+    const el = document.getElementById(jumpDomId(jumpTarget));
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', behavior: 'auto' });
+    const timer = setTimeout(() => setJumpTarget(null), JUMP_HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+    // 메시지와 한 번에 그려진다(같은 묶음의 상태 바꾸기) — 메시지가 바뀔 때마다 다시 끌어내리지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTarget]);
+
   useEffect(() => {
     const ta = textareaRef.current;
     if (!ta) return;
     ta.style.height = 'auto';
     ta.style.height = `${Math.min(ta.scrollHeight, 140)}px`;
+  }, [inputMessage]);
+
+  // 쓰던 질문 잃지 않기(2026-11-30, `chat-draft.ts`) — 입력창의 글을 대화마다 이 탭에 두고, 대화를 바꾸면 그 대화에 둔 글로 바꾼다.
+  // 예전엔 쓰던 글이 다른 대화를 열어도 남아 엉뚱한 대화로 보내졌고, 새로 고치면 사라졌다
+  const { data: session } = useSession();
+  const userId = session?.user?.id ?? null;
+  const currentDraftKey = userId ? draftKey(userId, conversationId) : null;
+  const draftKeyRef = useRef<string | null>(null);
+  /** 첫 질문을 보내 방금 만든 대화 — 같은 화면이라 쓰던 글을 그대로 옮긴다 */
+  const justCreatedRef = useRef<string | null>(null);
+  useEffect(() => {
+    const prevKey = draftKeyRef.current;
+    if (currentDraftKey === prevKey) return;
+    draftKeyRef.current = currentDraftKey;
+    if (!currentDraftKey) return;
+    const carry = Boolean(prevKey && conversationId && justCreatedRef.current === conversationId);
+    justCreatedRef.current = null;
+    pruneDrafts();
+    setInputMessage((cur) => {
+      const next = draftOnSwitch({ hadKey: prevKey !== null, carry, current: cur, stored: loadDraft(currentDraftKey) });
+      if (carry) { saveDraft(currentDraftKey, cur); if (prevKey) removeDraft(prevKey); }
+      return next;
+    });
+  }, [currentDraftKey, conversationId]);
+  useEffect(() => {
+    if (draftKeyRef.current) saveDraft(draftKeyRef.current, inputMessage);
   }, [inputMessage]);
 
   // conversationId가 바뀌면 메시지 로드
@@ -236,7 +308,7 @@ export default function ChatInterface({
     const step = loadStep(prevConvIdRef.current, conversationId);
     if (step === 'same') return;
     prevConvIdRef.current = conversationId;
-    followRef.current = true;
+    followBottom();
     setOpenSource(null);
 
     if (step === 'blank' || !conversationId) {
@@ -251,6 +323,7 @@ export default function ChatInterface({
     // 첫 화면에서 열었으면 빈 새 대화 안내가 보였다. 늦게 온 앞 대화의 응답도 버린다
     let active = true;
     setMessages([]);
+    setJumpTarget(null);
     setConvLoadError(null);
     setLoadingConv(true);
     fetchConversation<{ messages?: unknown[]; feedback?: Record<string, MessageFeedback> }>(conversationId)
@@ -270,6 +343,7 @@ export default function ChatInterface({
               id: string;
               role: 'user' | 'assistant';
               content: string;
+              created_at?: string;
               source_references?: {
                 app_steps?: AppStepRecord[];
                 app_inputs?: Record<string, string>;
@@ -287,6 +361,7 @@ export default function ChatInterface({
               };
             }) => ({
               id: m.id,
+              createdAt: typeof m.created_at === 'string' ? m.created_at : undefined,
               savedId: m.role === 'assistant' ? m.id : undefined,
               feedback: m.role === 'assistant' ? (result.data.feedback?.[m.id] ?? null) : undefined,
               role: m.role,
@@ -319,6 +394,17 @@ export default function ChatInterface({
             })
           )
         );
+        // 대화 목록 찾기 결과로 열었으면 찾기 글이 든 자리로(2026-11-30, `chat-jump.ts`) — 맨 아래로 따라가지 않는다
+        const jumpQuery = takePendingJump(conversationId);
+        if (jumpQuery) {
+          const rows = ((result.data.messages ?? []) as { id?: unknown; content?: unknown }[])
+            .map((m) => ({ id: String(m.id ?? ''), content: typeof m.content === 'string' ? m.content : '' }));
+          const target = findJumpTarget(rows, jumpQuery);
+          if (target) {
+            followRef.current = false;
+            setJumpTarget(target);
+          }
+        }
       })
       .catch(() => { if (active) setConvLoadError(CONV_LOAD_FAILED); })
       .finally(() => { if (active) setLoadingConv(false); });
@@ -328,6 +414,34 @@ export default function ChatInterface({
       prevConvIdRef.current = prevAfterDiscard(prevConvIdRef.current, conversationId);
     };
   }, [conversationId, convReload]);
+
+  // 끊긴 답 불러오기 — 저장된 답이 대화에 생기면 대화를 다시 읽는다. 다른 대화로 가면 그만둔다
+  useEffect(() => {
+    if (!streamCut) return;
+    if (conversationId !== streamCut.conversationId) { setStreamCut(null); return; }
+    let active = true;
+    let checks = 0;
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      checks += 1;
+      const loaded = await fetchConversation<{ messages?: unknown[] }>(streamCut.conversationId);
+      if (!active) return;
+      if (loaded.ok && hasSavedAnswer(loaded.data.messages, streamCut.messageId)) {
+        prevConvIdRef.current = null;
+        setConvReload(n => n + 1);
+        setStreamCut(null);
+        return;
+      }
+      if (checks >= STREAM_CUT_MAX_CHECKS) {
+        setMessages(prev => prev.map(m => (m.id === streamCut.bubbleId ? { ...m, error: STREAM_CUT_GAVE_UP } : m)));
+        setStreamCut(null);
+        return;
+      }
+      timer = setTimeout(check, STREAM_CUT_POLL_MS);
+    };
+    timer = setTimeout(check, STREAM_CUT_POLL_MS);
+    return () => { active = false; clearTimeout(timer); };
+  }, [streamCut, conversationId]);
 
   // 에이전트가 바뀌면 메시지 초기화
   useEffect(() => {
@@ -359,6 +473,62 @@ export default function ChatInterface({
     }
     if (others.length > 0 && canAttachFiles) fileAttach.addFiles(others);
     if (images.length > 0 && canAttachImages) void addImages(images);
+  };
+
+  // 답변 일부로 이어 묻기(2026-11-29) — 고른 글을 인용으로 넣고, 그 아래에 이어 적게 입력창 끝에 둔다
+  const quoteIntoInput = (text: string) => {
+    setInputMessage((cur) => insertQuote(cur, text));
+    requestAnimationFrame(() => {
+      const ta = textareaRef.current;
+      if (!ta || ta.disabled) return;
+      ta.focus();
+      ta.setSelectionRange(ta.value.length, ta.value.length);
+    });
+  };
+
+  // 끌어 놓기·붙여 넣기(2026-11-29) — 첨부 단추로 고른 것과 같은 길(handlePicked). 단추가 막힌 때는 막는다
+  const [dragActive, setDragActive] = useState(false);
+  const dragDepth = useRef(0);
+  /** 입력창의 긴 글을 TXT 첨부로 — 붙인 뒤 입력창을 비워 무엇을 물을지 적게 한다 */
+  const pasteAsFile = () => {
+    const f = pastedTextFile(inputMessage);
+    if (!f.body || !canAttachFiles) return;
+    attachFromOutside([new File([f.body], f.name, { type: f.type })]);
+    setInputMessage('');
+    textareaRef.current?.focus();
+  };
+
+  const attachFromOutside = (files: File[]) => {
+    if (files.length === 0) return;
+    if (isLoading || preparingImages) { setImageError(ATTACH_BUSY_TEXT); return; }
+    if (!canAttachImages && !canAttachFiles) { setImageError('이 비서는 파일·사진을 받지 않습니다.'); return; }
+    handlePicked(files);
+  };
+  // 파일을 끌 때만 막는다 — 놓친 파일을 브라우저가 열어 대화 화면을 떠나지 않게. 글을 끌 때는 그대로
+  const dropHandlers = {
+    onDragEnter: (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      dragDepth.current += 1;
+      setDragActive(true);
+    },
+    onDragOver: (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    },
+    onDragLeave: (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragActive(false);
+    },
+    onDrop: (e: DragEvent) => {
+      if (!hasDraggedFiles(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      dragDepth.current = 0;
+      setDragActive(false);
+      attachFromOutside(Array.from(e.dataTransfer.files ?? []));
+    },
   };
 
   // 오류 문구는 handlePicked가 비운다 - 여기서 비우면 섞어 고른 파일의 안내가 지워진다
@@ -401,10 +571,15 @@ export default function ChatInterface({
     });
   };
 
+  const questionChars = questionLength(inputMessage);
+  const questionTooLong = questionChars > QUESTION_MAX_CHARS;
+
   const handleSendMessage = async () => {
     const fileIds = fileAttach.readyIds;
     if ((!inputMessage.trim() && pendingImages.length === 0 && fileIds.length === 0) || isLoading) return;
     if (preparingImages || fileAttach.busy) return;
+    // 질문 길이 상한(2026-11-30) — 서버도 거절하지만, 보내기 전에 막아 입력창의 글을 그대로 둔다
+    if (questionTooLong) return;
 
     // 화면 검사는 편의일 뿐이고 서버가 다시 본다. 다만 여기서 걸러야
     // 사용자가 보낸 뒤에야 거절당하는 일이 없다.
@@ -422,6 +597,7 @@ export default function ChatInterface({
     const userMsg: Message = {
       id: Date.now().toString(),
       role: 'user',
+      createdAt: new Date().toISOString(),
       content: inputMessage.trim() || (fileIds.length > 0 ? fileOnlyText : ''),
       imagePreviews: pendingImages.map(p => p.preview),
       attachments: fileAttach.chips
@@ -430,7 +606,7 @@ export default function ChatInterface({
     };
 
     // 거절 안내가 남아 있으면 치운다 - 새 질문 뒤에 옛 요청이 다시 나가지 않게
-    followRef.current = true;
+    followBottom();
     setMessages(prev => [...prev.filter(m => !m.refusal), userMsg]);
     setInputMessage('');
     // 미리보기 URL은 말풍선이 계속 쓰므로 여기서 revoke 하지 않는다
@@ -457,9 +633,19 @@ export default function ChatInterface({
     const req = refusedRequestRef.current;
     if (!req || isLoading) return;
     refusedRequestRef.current = null;
-    followRef.current = true;
+    followBottom();
     setMessages(prev => prev.filter(m => !m.refusal));
     await sendTurn(req, [], skipDocuments);
+  };
+
+  /** 실패한 답 다시 보내기 — 실패 말풍선을 지우고 같은 요청을 보낸다. 사용자 말풍선은 그대로 */
+  const retryFailed = async (bubbleId: string) => {
+    const failed = failedRequestRef.current;
+    if (!failed || isLoading) return;
+    failedRequestRef.current = null;
+    followBottom();
+    setMessages(prev => prev.filter(m => m.id !== bubbleId));
+    await sendTurn(failed.req, [], failed.skipDocuments);
   };
 
   /**
@@ -486,8 +672,8 @@ export default function ChatInterface({
       textareaRef.current?.focus();
       return;
     }
-    followRef.current = true;
-    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', content: text, attachments: question.attachments }]);
+    followBottom();
+    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', createdAt: new Date().toISOString(), content: text, attachments: question.attachments }]);
     await sendTurn(
       { message: text, conversationId, images: [], attachmentIds: [], docTags: last.docTags ?? [], basisDate: last.basisDate ?? '' },
       [],
@@ -506,6 +692,22 @@ export default function ChatInterface({
     setIsLoading(true);
     setActiveTool(null);
     setStopError(null);
+    setStreamCut(null);
+    // 끊긴 답 불러오기 — 서버가 알려 준 대화·답 id, 오류 이벤트를 받았는지
+    let metaConversation: string | null = req.conversationId ?? null;
+    let metaMessage: string | null = null;
+    let gotError = false;
+    // 서버가 대화·답 id를 알렸다(meta) — 다시 보낼 때 그 대화로
+    let started = false;
+    const isApp = Boolean(selectedAgent.app_definition);
+    const keepFailed = (failure: TurnFailure): boolean => {
+      const ok = canRetryTurn(failure, { isApp, hasAttachments: req.attachmentIds.length > 0 });
+      failedRequestRef.current = ok ? { req: retryRequest(req, started ? metaConversation : null), skipDocuments } : null;
+      return ok;
+    };
+    let streamed = '';
+    // 다른 탭에 가 있는 동안 끝나면 탭 제목으로 알린다(2026-11-30) — 'done'을 받았을 때만 완료, 그 밖(오류·거절·끊김)은 오류
+    let finishedOk = false;
 
     const patchAssistant = (patch: Partial<Message>) =>
       setMessages(prev =>
@@ -544,9 +746,11 @@ export default function ChatInterface({
         }
         // 스트림이 시작되기 전에 거절됐다 - 올려 둔 파일은 서버에 안 묶인 채 있으니 칩을 돌려 다시 보낼 수 있게 한다
         fileAttach.restore(sentChips);
+        const retryable = keepFailed({ phase: 'rejected', status: res.status });
         setMessages(prev => [...prev, {
           id: assistantId, role: 'assistant', content: '',
           error: result?.error?.message || '오류가 발생했습니다.',
+          ...(retryable ? { retryable } : {}),
         }]);
         return;
       }
@@ -554,7 +758,6 @@ export default function ChatInterface({
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
-      let streamed = '';
       let pendingSources: RetrievedChunk[] | undefined;
       const collectedLinks: ToolLink[] = [];
       const collectedFiles: { id: string; file_name: string; size_bytes: number }[] = [];
@@ -605,11 +808,15 @@ export default function ChatInterface({
           }
 
           if (name === 'meta') {
+            started = true;
             if (!req.conversationId && payload.conversation_id) {
+              justCreatedRef.current = payload.conversation_id;
               onConversationCreated(payload.conversation_id);
               prevConvIdRef.current = payload.conversation_id;
             }
             const stopConversation = payload.conversation_id ?? req.conversationId;
+            if (typeof stopConversation === 'string') metaConversation = stopConversation;
+            if (typeof payload.message_id === 'string') metaMessage = payload.message_id;
             if (typeof payload.message_id === 'string' && typeof stopConversation === 'string' && !selectedAgent.app_definition) {
               stopTargetRef.current = { conversationId: stopConversation, messageId: payload.message_id };
               setStopState('ready');
@@ -639,6 +846,7 @@ export default function ChatInterface({
               patchAssistant({ files: [...collectedFiles] });
             }
           } else if (name === 'done') {
+            finishedOk = true;
             // 멈춘 답(2026-11-28) — 글을 받기 전에 멈췄으면 그렇다고 적은 말풍선을 만든다(서버도 같은 글로 저장)
             if (payload.stopped === true) {
               if (!bubbleShown) { streamed = STOPPED_EMPTY_TEXT; showBubble(); }
@@ -655,6 +863,8 @@ export default function ChatInterface({
             const rechecked = readRechecked(payload.number_check?.rechecked);
             if (bubbleShown && rechecked.length > 0) patchAssistant({ numberRechecked: rechecked });
           } else if (name === 'error') {
+            gotError = true;
+            const retryable = keepFailed({ phase: 'stream_error' });
             if (!bubbleShown) {
               setIsLoading(false);
               setMessages(prev => [...prev, {
@@ -663,10 +873,11 @@ export default function ChatInterface({
                 files: collectedFiles.length ? [...collectedFiles] : undefined,
                 documentsSkipped: skipped,
                 error: payload.message || '오류가 발생했습니다.',
+                ...(retryable ? { retryable } : {}),
               }]);
               bubbleShown = true;
             } else {
-              patchAssistant({ error: payload.message || '오류가 발생했습니다.' });
+              patchAssistant({ error: payload.message || '오류가 발생했습니다.', ...(retryable ? { retryable } : {}) });
             }
           }
         }
@@ -674,15 +885,27 @@ export default function ChatInterface({
 
       // 글 없이 파일·링크만 있는 스트림은 delta가 없어 말풍선이 안 떴다 — 그러면 받은 파일을 볼 수 없다
       if (!bubbleShown && (collectedFiles.length > 0 || collectedLinks.length > 0)) showBubble();
+      // 'done'도 'error'도 없이 읽기가 끝났다 — 프록시가 연결을 끊었다. 서버는 답을 끝까지 만들어 저장한다
+      const cut = cutTarget({ done: finishedOk, error: gotError }, { conversationId: metaConversation, messageId: metaMessage });
+      if (cut) {
+        if (!bubbleShown) showBubble();
+        patchAssistant({ error: STREAM_CUT_MESSAGE });
+        setStreamCut({ ...cut, bubbleId: assistantId });
+      }
     } catch {
+      const cut = cutTarget({ done: finishedOk, error: gotError }, { conversationId: metaConversation, messageId: metaMessage });
+      if (cut) setStreamCut({ ...cut, bubbleId: assistantId });
+      // 끊긴 답은 불러오기 길이 따로 — 서버가 답을 이어 저장하므로 다시 보내면 턴이 두 번 쌓인다
+      const retryable = !cut && !gotError && keepFailed({ phase: 'network' });
       setMessages(prev => {
         const exists = prev.some(m => m.id === assistantId);
         const errored: Message = {
-          id: assistantId, role: 'assistant', content: '',
-          error: '네트워크 오류가 발생했습니다.',
+          id: assistantId, role: 'assistant', content: cut ? streamed : '',
+          error: cut ? STREAM_CUT_MESSAGE : '네트워크 오류가 발생했습니다.',
+          ...(retryable ? { retryable } : {}),
         };
         return exists
-          ? prev.map(m => (m.id === assistantId ? { ...m, error: errored.error } : m))
+          ? prev.map(m => (m.id === assistantId ? { ...m, error: errored.error, ...(retryable ? { retryable } : {}) } : m))
           : [...prev, errored];
       });
     } finally {
@@ -691,6 +914,7 @@ export default function ChatInterface({
       setAttachmentsRefresh(n => n + 1);
       stopTargetRef.current = null;
       setStopState('idle');
+      signalAnswerFinished(!finishedOk);
     }
   };
 
@@ -741,14 +965,19 @@ export default function ChatInterface({
   const canAttachAnything = canAttachImages || canAttachFiles;
   const attachLabel = canAttachFiles ? (canAttachImages ? '파일·이미지 첨부' : '파일 첨부') : '이미지 첨부';
   const attachTitle = canAttachFiles
-    ? `${canAttachImages ? `이미지 (최대 ${MAX_CHAT_IMAGES}장)와 ` : ''}엑셀·한글·PDF 등 파일 첨부 (최대 ${MAX_ATTACHMENTS_PER_SEND}개)`
+    ? `${canAttachImages ? `이미지 (최대 ${MAX_CHAT_IMAGES}장)와 ` : ''}엑셀·한글·PDF 등 파일 첨부 (최대 ${MAX_ATTACHMENTS_PER_SEND}개) — 화면에 끌어 놓거나 Ctrl+V로 붙여도 됩니다`
     : `이미지 첨부 (최대 ${MAX_CHAT_IMAGES}장)`;
   const bg = pickBg(selectedAgent.name);
   // 이 비서가 쓸 수 있는 외부 도구. 이름은 connector-labels.ts 한 곳에서 온다.
   const connectorNames = connectorIdsOf(selectedAgent.capabilities).map(connectorShortLabel);
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="relative flex flex-col h-full" {...dropHandlers}>
+      {dragActive && (
+        <div aria-hidden className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-ws-accent bg-white/80 text-sm font-semibold text-ws-accent-text">
+          {canAttachAnything ? '여기에 놓으면 첨부합니다' : '이 비서는 파일·사진을 받지 않습니다'}
+        </div>
+      )}
       {/* 헤더 */}
       <div className="flex items-center gap-3 px-5 py-3 border-b border-slate-100 bg-white flex-shrink-0">
         <div className={`w-8 h-8 rounded-lg ${bg} flex items-center justify-center text-white text-sm font-bold flex-shrink-0`}>
@@ -787,7 +1016,9 @@ export default function ChatInterface({
       <div
         className="flex-1 overflow-y-auto px-5 pt-3 pb-5 space-y-1 bg-[#F7F8FC]"
         onScroll={(e) => {
-          followRef.current = isNearBottom(e.currentTarget);
+          const near = isNearBottom(e.currentTarget);
+          followRef.current = near;
+          setAwayFromBottom(!near);
         }}
       >
         {loadingConv ? (
@@ -862,8 +1093,18 @@ export default function ChatInterface({
             </div>
           </div>
         ) : (
-          messages.map((msg, index) => (
-            <div key={msg.id}>
+          messages.map((msg, index) => {
+            const divider = dayDivider(lastKnownTime(messages, index), msg.createdAt);
+            const askedAt = msg.role === 'user' ? messageTime(msg.createdAt) : null;
+            return (
+            <div key={msg.id} id={jumpDomId(msg.id)} className={jumpTarget === msg.id ? 'rounded-xl ring-2 ring-amber-300 ring-offset-4 transition-shadow' : undefined}>
+            {divider && (
+              <div className="my-3 flex items-center gap-3 text-[11px] text-slate-400" role="separator">
+                <span className="h-px flex-1 bg-slate-200" />
+                <span>{divider}</span>
+                <span className="h-px flex-1 bg-slate-200" />
+              </div>
+            )}
             <MessageBubble
               role={msg.role}
               content={msg.content}
@@ -884,8 +1125,15 @@ export default function ChatInterface({
               onRetry={() => void resendRefused(false)}
               onSkipDocuments={() => void resendRefused(true)}
               onOpenSource={setOpenSource}
+              onQuote={msg.role === 'assistant' && !msg.error && !msg.refusal ? quoteIntoInput : undefined}
               error={msg.error}
             />
+            {askedAt && <p className="-mt-4 mb-4 pr-12 text-right text-[11px] text-slate-400">{askedAt}</p>}
+            {msg.role === 'assistant' && msg.retryable && msg.error && index === messages.length - 1 && (
+              <div className="-mt-2 mb-4 pl-10">
+                <button type="button" disabled={isLoading} onClick={() => void retryFailed(msg.id)} className="whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 hover:border-ws-accent hover:text-ws-accent-text disabled:opacity-40">{RETRY_TURN_LABEL}</button>
+              </div>
+            )}
             {msg.role === 'assistant' && msg.savedId && msg.content && !msg.error && !msg.refusal && <AnswerFeedback messageId={msg.savedId} initial={msg.feedback ?? null} />}
             {/* 마지막 답변 다시 받기·질문 고쳐 묻기(2026-11-28) — 앱 실행 결과는 앱 화면에서 다시 실행 */}
             {conversationId && index === messages.length - 1 && index > 0 && msg.role === 'assistant' && msg.savedId && !msg.refusal && !msg.appSteps && !msg.appDraft && messages[index - 1].role === 'user' && !messages[index - 1].appInputs && (
@@ -917,7 +1165,8 @@ export default function ChatInterface({
             )}
             {conversationId && msg.role === 'assistant' && /^[0-9a-f-]{36}$/i.test(msg.id) && msg.content && (selectedAgent.app_definition || msg.appSteps) && appStepsCompleted(msg.appSteps) && <AppResultExport conversationId={conversationId} messageId={msg.id} content={msg.content} defaultTemplateId={(selectedAgent.app_definition as { exportTemplateId?: string } | null | undefined)?.exportTemplateId} />}
             </div>
-          ))
+            );
+          })
         )}
 
         {isLoading && (
@@ -942,6 +1191,17 @@ export default function ChatInterface({
           </div>
         )}
         <div ref={messagesEndRef} />
+        {awayFromBottom && messages.length > 0 && !loadingConv && (
+          <div className="sticky bottom-3 h-0 flex justify-center">
+            <button
+              type="button"
+              onClick={() => { followBottom(); messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }}
+              className="-translate-y-full rounded-full border border-slate-200 bg-white px-4 py-1.5 text-xs font-semibold text-ws-accent-text shadow-md hover:bg-slate-50 whitespace-nowrap"
+            >
+              {jumpLabel(isLoading)}
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 입력 영역 */}
@@ -956,6 +1216,16 @@ export default function ChatInterface({
             >
               다른 비서와 새 대화
             </button>
+            <button
+              type="button"
+              onClick={() => void copyWholeConversation()}
+              disabled={isLoading}
+              title="질문·답·참고 자료를 한 번에 복사합니다 — 한글·메일에 서식 그대로 붙습니다"
+              className="whitespace-nowrap text-xs font-semibold text-slate-600 border border-slate-200 hover:bg-slate-50 rounded-lg px-2.5 py-1.5 transition-colors disabled:opacity-40"
+            >
+              대화 전체 복사
+            </button>
+            {copyAllNote && <span role="status" className="text-[11px] text-slate-500">{copyAllNote}</span>}
             <span className="text-[11px] text-slate-400 leading-relaxed">
               앞 질문과 이어지지 않는 내용은 새 대화로 물어야 정확합니다.
             </span>
@@ -1070,6 +1340,13 @@ export default function ChatInterface({
             value={inputMessage}
             onChange={e => setInputMessage(e.target.value)}
             onKeyDown={handleKeyDown}
+            // 화면 캡처를 Ctrl+V로 붙이면 사진으로 첨부한다(글이 함께 오면 글로 — 엑셀 칸 복사)
+            onPaste={e => {
+              const files = pastedFiles(e.clipboardData);
+              if (files.length === 0) return;
+              e.preventDefault();
+              attachFromOutside(files);
+            }}
             placeholder={`${selectedAgent.name}에게 질문하세요...`}
             disabled={isLoading}
             rows={1}
@@ -1082,7 +1359,8 @@ export default function ChatInterface({
               (!inputMessage.trim() && pendingImages.length === 0 && fileAttach.readyIds.length === 0) ||
               isLoading ||
               preparingImages ||
-              fileAttach.busy
+              fileAttach.busy ||
+              questionTooLong
             }
             className="flex-shrink-0 w-9 h-9 rounded-xl bg-ws-accent hover:bg-ws-accent-hover disabled:bg-slate-200 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors"
           >
@@ -1105,6 +1383,15 @@ export default function ChatInterface({
             <span className="text-xs text-slate-400" title={(models.find((m) => m.id === selectedAgent.model_id) ?? models[0]).note}>
               모델 {(models.find((m) => m.id === selectedAgent.model_id) ?? models[0]).label}
             </span>
+          )}
+          {questionChars >= QUESTION_COUNT_FROM && (
+            <p className={`text-xs ${questionTooLong ? 'text-red-600' : 'text-slate-500'}`} role={questionTooLong ? 'alert' : undefined}>
+              {questionTooLong ? questionTooLongMessage(questionChars) : `${questionChars.toLocaleString('ko-KR')} / ${QUESTION_MAX_CHARS.toLocaleString('ko-KR')}자`}
+            </p>
+          )}
+          {/* 긴 글을 파일로 붙이기(2026-12-01) — 메모장에 저장해 다시 올리지 않게 입력창의 글을 TXT 첨부로 바꾼다 */}
+          {questionTooLong && canAttachFiles && (
+            <button type="button" disabled={isLoading || fileAttach.busy} onClick={pasteAsFile} className="whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 py-0.5 text-xs text-slate-700 hover:border-ws-accent hover:text-ws-accent-text disabled:opacity-40">{PASTE_AS_FILE_LABEL}</button>
           )}
           <p className="text-xs text-slate-400">Enter로 전송 · Shift+Enter로 줄바꿈</p>
         </div>

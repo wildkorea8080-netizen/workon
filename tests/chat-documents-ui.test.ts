@@ -99,7 +99,7 @@ describe('근거 창을 화면에 잇는다 (원본 검사)', () => {
     const chat = read('src/components/chat/ChatInterface.tsx');
     expect(chat).toContain('<SourcePanel source={openSource} onClose={closeSource} />');
     expect(chat).toContain('onOpenSource={setOpenSource}');
-    expect(chat).toMatch(/followRef\.current = true;\s*setOpenSource\(null\);/);
+    expect(chat).toMatch(/followBottom\(\);\s*setOpenSource\(null\);/);
   });
   it('근거 창은 Esc·바깥 누르기·×로 닫힌다', () => {
     const panel = read('src/components/chat/SourcePanel.tsx');

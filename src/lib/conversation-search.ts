@@ -19,6 +19,8 @@ export type ConversationHit = {
   created_at: string;
   updated_at: string;
   is_shared?: boolean;
+  /** 고정한 때(0139) — 없으면 고정 안 함 */
+  pinned_at?: string | null;
   agent?: { id: string; name: string } | null;
   /** 내용에서 맞았으면 맞은 자리 앞뒤(제목에서 맞았으면 없음) */
   snippet: LibrarySnippet | null;
@@ -50,13 +52,13 @@ export async function searchMyConversations(userId: string, query: string, db = 
   const pattern = fileNamePattern(query);
   const [titled, messages] = await Promise.all([
     db.from('conversations')
-      .select('id, title, created_at, updated_at, is_shared, agent:agents(id, name)')
+      .select('id, title, created_at, updated_at, is_shared, pinned_at, agent:agents(id, name)')
       .eq('user_id', userId)
       .ilike('title', pattern)
       .order('updated_at', { ascending: false })
       .limit(CONVERSATION_SEARCH_LIMIT),
     db.from('messages')
-      .select('conversation_id, content, conversations!inner(id, title, created_at, updated_at, is_shared, user_id, agent:agents(id, name))')
+      .select('conversation_id, content, conversations!inner(id, title, created_at, updated_at, is_shared, pinned_at, user_id, agent:agents(id, name))')
       .eq('conversations.user_id', userId)
       .ilike('content', pattern)
       .order('created_at', { ascending: false })

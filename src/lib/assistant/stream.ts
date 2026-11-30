@@ -105,7 +105,28 @@ export interface LoopArgs {
   serverTools?: LlmServerTools;
   /** 직원의 '답변 멈추기'(2026-11-28) — 걸리면 받던 답을 그만두고 도구·다음 라운드를 부르지 않는다 */
   stopSignal?: AbortSignal;
+  /**
+   * 긴 답 이어 쓰기(2026-11-30) — 답이 출력 상한(`MAX_OUTPUT_TOKENS`)에 걸려 끊기면 `max`번까지, `until`(ms) 전이면
+   * 이어 쓰라고 다시 부른다. 넘으면 끊겼다는 안내를 답 끝에 단다. 대화 턴만 준다(입력형 앱은 시간 예산·사용량 예약이 따로)
+   */
+  lengthContinue?: { max: number; until: number; now?: () => number };
 }
+
+/** 긴 답 이어 쓰기 — 한 턴에 몇 번까지(출력 상한 4,096토큰 × 3 ≈ 한글 1만 2천 자) */
+export const MAX_LENGTH_CONTINUES = 2;
+/** 이어 쓰기를 새로 시작하지 않을 때 — 턴 시작에서(대화 함수 한도 300초, 한 번에 60~90초 걸린다) */
+export const LENGTH_CONTINUE_WINDOW_MS = 150_000;
+
+/**
+ * 답이 출력 상한에 걸려 끊겼을 때 보내는 이어 쓰기 요청. 새 사용자 메시지로 보낸다 — 앞 응답을 그대로 다시 보내면
+ * 같은 자리에서 다시 시작하지 않는다
+ */
+export const CONTINUE_ANSWER_NOTICE =
+  '앞 답변이 길이 제한으로 중간에 끊겼습니다. 끊긴 글자 바로 다음부터 이어서 쓰세요. ' +
+  '앞에서 쓴 내용을 되풀이하거나 "이어서 쓰겠습니다" 같은 말을 붙이지 말고, 이어질 글만 쓰세요.';
+
+/** 이어 쓰기를 다 쓰고도 끊겼을 때 답 끝에 다는 안내 — 화면과 저장에 함께 남는다 */
+export const ANSWER_CUT_NOTICE = '(답이 길어 여기서 끊겼습니다 — "이어서 써 줘"라고 물으면 이어서 씁니다.)';
 
 /** 서버 도구가 긴 일을 멈춘 응답(`pause_turn`)을 이어 부르는 횟수 — 한 턴에 */
 export const MAX_PAUSE_RESUMES = 3;
@@ -189,6 +210,7 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
   const citedLinks: ToolSource[] = [];
   const searchedLinks: ToolSource[] = [];
   let pauses = 0;
+  let continues = 0;
   let stopped = false;
   const signal = args.stopSignal ? { signal: args.stopSignal } : {};
 
@@ -287,6 +309,27 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
       // 안내를 글에 남긴다 — delta로 보내므로 화면과 저장에 모두 남는다.
       console.warn('[assistant] 출력 상한으로 도구 호출이 잘림 — 실행하지 않음', calls.map((c) => c.name));
       const notice = text ? `\n\n${TRUNCATED_TOOL_NOTICE}` : TRUNCATED_TOOL_NOTICE;
+      text += notice;
+      send({ event: 'delta', data: { text: notice } });
+      break;
+    }
+
+    // 글만 쓰다 출력 상한에 걸렸다 — 끊긴 답이 다 된 답처럼 남지 않게 이어 쓰게 하거나(대화 턴), 끊겼다고 밝힌다
+    if (stopReason === 'max_tokens' && calls.length === 0 && args.lengthContinue && roundText.trim()) {
+      const lc = args.lengthContinue;
+      if (continues < lc.max && (lc.now ?? Date.now)() < lc.until) {
+        continues++;
+        messages.push({
+          role: 'assistant',
+          content: rawContent?.length
+            ? rawContent.map((block) => ({ type: 'provider_raw' as const, block }))
+            : [{ type: 'text', text: roundText }],
+        });
+        messages.push({ role: 'user', content: CONTINUE_ANSWER_NOTICE });
+        round--;
+        continue;
+      }
+      const notice = `\n\n${ANSWER_CUT_NOTICE}`;
       text += notice;
       send({ event: 'delta', data: { text: notice } });
       break;
@@ -502,6 +545,8 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
         progress,
         ...(!staged && turn.serverTools ? { serverTools: turn.serverTools } : {}),
         ...(stopper ? { stopSignal: stopper.signal } : {}),
+        // 긴 답 이어 쓰기 — 대화 턴만(입력형 앱은 시간 예산·사용량 예약을 따로 셈)
+        ...(!turn.appSteps?.length ? { lengthContinue: { max: MAX_LENGTH_CONTINUES, until: now() + LENGTH_CONTINUE_WINDOW_MS, now } } : {}),
       },
       send
     );
