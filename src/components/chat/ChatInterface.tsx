@@ -46,6 +46,7 @@ import { isImeComposing } from '@/lib/ime';
 import { readRechecked, type RecheckedNumber } from '@/lib/assistant/number-research';
 import { questionText, readRevision, revisionEligibility, type RevisionView } from '@/lib/assistant/answer-revise-spec';
 import { canRegenerate, REDO_FAILED } from './redo-turn';
+import { ANSWER_REWRITES, ANSWER_REWRITE_HINT } from '@/lib/answer-rewrite';
 import { STOP_FAILED, STOPPED_EMPTY_TEXT } from '@/lib/assistant/stop-spec';
 import AnswerRevision from './AnswerRevision';
 import AnswerExport from './AnswerExport';
@@ -702,6 +703,22 @@ export default function ChatInterface({
     );
   };
 
+  /**
+   * 답 바로 다듬기(2026-12-01) — 마지막 답을 '더 짧게'·'개조식으로' 등으로 다시 묻는다. 평범한 이어지는 질문과 같다
+   * (같은 태그·기준일·일반 답변 여부). 입력창에 적던 글은 건드리지 않는다
+   */
+  const rewriteLastAnswer = async (prompt: string) => {
+    const last = messages[messages.length - 1];
+    if (isLoading || redoBusy || agentBlocked || !conversationId || last?.role !== 'assistant' || !last.savedId || last.error) return;
+    followBottom();
+    setMessages(prev => [...prev.filter(m => !m.refusal), { id: Date.now().toString(), role: 'user', createdAt: new Date().toISOString(), content: prompt }]);
+    await sendTurn(
+      { message: prompt, conversationId, images: [], attachmentIds: [], docTags: last.docTags ?? [], basisDate: last.basisDate ?? '' },
+      [],
+      last.documentsSkipped === true,
+    );
+  };
+
   const sendTurn = async (
     req: TurnRequest,
     sentChips: Parameters<typeof fileAttach.restore>[0],
@@ -1182,6 +1199,14 @@ export default function ChatInterface({
               <div className="ml-10 mt-1 flex flex-wrap items-center gap-3 text-xs">
                 <button type="button" disabled={isLoading || redoBusy || agentBlocked || !canRegenerate(messages[index - 1])} title={canRegenerate(messages[index - 1]) ? '이 답을 지우고 같은 질문으로 다시 받습니다' : '사진은 저장하지 않아 다시 받을 수 없습니다 — 질문 고쳐 묻기로 사진을 다시 붙여 주세요'} onClick={() => void redoLastTurn('again')} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">↻ 답변 다시 받기</button>
                 <button type="button" disabled={isLoading || redoBusy || agentBlocked} title="이 질문과 답을 지우고 질문을 입력창에 되돌립니다" onClick={() => void redoLastTurn('edit')} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">✎ 질문 고쳐 묻기</button>
+                {msg.content && !msg.error && (
+                  <span className="flex flex-wrap items-center gap-1.5" title={ANSWER_REWRITE_HINT}>
+                    <span className="text-slate-400">다듬기</span>
+                    {ANSWER_REWRITES.map((r) => (
+                      <button key={r.key} type="button" disabled={isLoading || redoBusy || agentBlocked} onClick={() => void rewriteLastAnswer(r.prompt)} className="whitespace-nowrap rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-600 hover:border-ws-accent hover:text-ws-accent-text disabled:opacity-40">{r.label}</button>
+                    ))}
+                  </span>
+                )}
                 {redoBusy && <span role="status" className="text-slate-400">지우는 중…</span>}
                 {redoError && <span role="alert" className="text-red-600">{redoError}</span>}
               </div>

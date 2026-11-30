@@ -37,7 +37,7 @@ describe('대화 화면', () => {
   const src = readFileSync('src/components/chat/ChatInterface.tsx', 'utf8');
   it('저장된 시각을 읽고, 이번에 보낸 질문은 보낸 때로', () => {
     expect(src).toMatch(/createdAt: typeof m\.created_at === 'string' \? m\.created_at : undefined,/);
-    expect(src.match(/role: 'user',\s*createdAt: new Date\(\)\.toISOString\(\)/g)?.length).toBe(2);
+    expect(src.match(/role: 'user',\s*createdAt: new Date\(\)\.toISOString\(\)/g)?.length).toBe(3); // 직접 보내기·다시 받기·답 바로 다듬기(2026-12-01)
   });
   it('구분선과 질문 시각을 그린다', () => {
     expect(src).toMatch(/const divider = dayDivider\(lastKnownTime\(messages, index\), msg\.createdAt\);/);
