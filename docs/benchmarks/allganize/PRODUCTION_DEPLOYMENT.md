@@ -5,6 +5,15 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-01(새벽): 대화 화면 다듬기 일곱 — 마이그레이션 0140 운영 적용
+
+- 0140 운영 적용(코드보다 먼저, 사용자 "운영반영" — `user_chat_instructions` 표·RLS 켬·anon 권한 없음 확인, 운영 스키마 어긋남 없음: 표·뷰 72·칸 909·함수 37).
+- 코드 배포 `dpl_7bdF6HAKvJgVcTfBUAA7G4NSHbc8`(커밋 `a6653d2` + 문서 `2fc23a2`, 2026-12-01 04:46 KST, `main` fast-forward — 앞 배포 기록 `f56a285`도 함께). 가지 Preview(`workon-p50rduq1b`) Ready 뒤 `main`. 전체 시험 5,819개 통과.
+- 담은 것: 대화 여러 개 지우기·답변 복사에 인용 근거·답을 받는 동안 다음 질문 적기·앞 대화를 덜어 낸 턴 밝히기·쓸 수 없는 비서의 대화 막기·로그인이 끝난 뒤 질문 되돌리기·내 답변 지침(0140).
+- 확인: 로그인 없이 `/api/my/instructions`(GET·PUT)·`/api/conversations/{id}`·`/api/my/prompts`·`/api/chat` 401, `/login` 200. 실행기 heartbeat 04:45 KST·pg_net 최근 30분 모두 200, 최근 60분 critical/error 없음. 앱 안 브라우저(관리자 세션, 읽기만): 대화 하나를 열어 입력창 '지침' 단추 → 창이 열리고 `/api/my/instructions` 200·'0 / 1,500자'·저장 단추 막힘, 대화 열기에 `agent_usable: true`, 대화 목록 '여러 개 지우기' 단추 보임, 콘솔 오류 없음.
+- **해 보지 않은 것**: 운영에서 지침 저장·질문 보내기·여러 개 지우기·복사는 누르지 않음(저장·모델 비용). 지침이 실제 답에 반영되는지는 실제 모델로 해 보지 않음.
+- 되돌릴 때는 직전 `dpl_C8S5kJuphMZsbV2wiQM7Gz1RNrK5`(9b49aeb) — 0140 표는 남아도 옛 코드에 해가 없다.
+
 ## 2026-12-01(자정): 대화 화면 다듬기 열일곱 — 마이그레이션 0139 운영 적용
 
 - 0139 운영 적용(코드보다 먼저, 사용자 "운영반영" — `conversations.pinned_at timestamptz`·`conversations_user_pinned_idx` 확인, 운영 스키마 어긋남 없음: 표·뷰 71·칸 906·함수 37).
