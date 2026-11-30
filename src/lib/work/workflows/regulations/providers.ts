@@ -107,18 +107,18 @@ async function orgDocuments(scope: { organizationId: string; departmentId: strin
   const results = await Promise.all(vaults.map((v) => noda.getContext({ tenant: nodaTenant(v.id), query, budget: CONTEXT_BUDGET_AGENT_SHARED })));
   // 판은 적용 기준일로 고른다 — 미래 기준일이면 그날 시행될 새 판이 근거(대화는 언제나 오늘)
   const editionDay = editionDayFor(scope.basisDate);
-  results.forEach((res, i) => {
+  for (const [i, res] of results.entries()) {
     const match = sourcesToChunks(res.sources, vaults[i].docs, contextPassages(res.context), editionDay);
     if (!isCleanMatch(match)) {
       if (scope.agentId) throw new Error('Selected document vault evidence mismatch');
-      void logSystem({ level: 'warning', category: 'security', message: '업무 규정 확인: 비서 보관함 근거가 문서 행과 맞지 않아 버림', details: { agent_id: vaults[i].id, unknown: match.unknown.length, unparsable: match.unparsable.length, malformed: match.malformed } });
-      return;
+      await logSystem({ level: 'warning', category: 'security', message: '업무 규정 확인: 비서 보관함 근거가 문서 행과 맞지 않아 버림', details: { agent_id: vaults[i].id, unknown: match.unknown.length, unparsable: match.unparsable.length, malformed: match.malformed } });
+      continue;
     }
     for (const c of match.chunks) {
       const e = chunkEvidence(c, 'org_doc', null);
       if (e) items.push(e);
     }
-  });
+  }
   return { status: 'ok', items };
 }
 
@@ -144,7 +144,7 @@ async function common(scope: { organizationId: string }, query: string): Promise
   const res = await noda.getContext({ tenant: commonTenant(type), query, budget: CONTEXT_BUDGET_COMMON_SHARED });
   const match = commonSourcesToChunks(res.sources, docs, contextPassages(res.context), 0);
   if (!isCleanMatch(match)) {
-    void logSystem({ level: 'warning', category: 'security', message: '업무 규정 확인: 공통 보관함 근거가 문서 행과 맞지 않아 버림', details: { unknown: match.unknown.length, unparsable: match.unparsable.length, malformed: match.malformed } });
+    await logSystem({ level: 'warning', category: 'security', message: '업무 규정 확인: 공통 보관함 근거가 문서 행과 맞지 않아 버림', details: { unknown: match.unknown.length, unparsable: match.unparsable.length, malformed: match.malformed } });
     return { status: 'ok', items: [] };
   }
   const items = match.chunks.map((c) => chunkEvidence(c, 'common', typeof c.editionYear === 'number' ? c.editionYear : null)).filter((e): e is RawEvidence => e !== null);

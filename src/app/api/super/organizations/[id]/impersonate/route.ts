@@ -140,7 +140,7 @@ export async function POST(
     maxAge: 7200,
   });
 
-  logSystem({ level: 'warning', category: 'security',
+  await logSystem({ level: 'warning', category: 'security',
     message: `대리 접근: ${org.name}`,
     details: { superAdminId: admin.sub, targetUserId: adminUser.id, wholeOrganization: pick.wholeOrganization },
     orgId });

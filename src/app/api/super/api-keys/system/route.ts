@@ -106,7 +106,7 @@ export async function PATCH(request: NextRequest) {
   });
 
   if (error) return NextResponse.json({ ok: false, error: 'API 키를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }, { status: 500 });
-  logSystem({ level: 'warning', category: 'security',
+  await logSystem({ level: 'warning', category: 'security',
     message: `시스템 API 키 변경: ${provider}`,
     details: { provider, prefix } });
   // 조작 기록(2026-11-17) — 키 값·앞부분은 남기지 않는다

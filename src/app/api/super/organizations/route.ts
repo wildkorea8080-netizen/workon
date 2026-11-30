@@ -218,7 +218,7 @@ export async function POST(request: NextRequest) {
       target_id: org.id,
       after_data: { name: org.name, plan, adminEmail, presetAgents: presetResult.installed },
     }, 'org_created');
-    logSystem({ level: 'info', category: 'admin',
+    await logSystem({ level: 'info', category: 'admin',
       message: `기관 등록: ${org.name}`, details: { plan, adminEmail }, orgId: org.id });
 
     return NextResponse.json({

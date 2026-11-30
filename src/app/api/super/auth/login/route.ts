@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     const ip = requestIp(request.headers);
     const lock = await signInLock(throttle, 'super', normalizedEmail, ip);
     if (lock) {
-      logAccess({ action: 'login_locked', path: '/super/login', ipAddress: ip, userAgent: request.headers.get('user-agent'), statusCode: 429, details: { lock } });
+      await logAccess({ action: 'login_locked', path: '/super/login', ipAddress: ip, userAgent: request.headers.get('user-agent'), statusCode: 429, details: { lock } });
       return NextResponse.json({ ok: false, error: lock === 'ip' ? IP_LOCKED_MESSAGE : LOCKED_MESSAGE }, { status: 429 });
     }
 
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     if (authError || !authData.user) {
       await noteSignInFailure(throttle, 'super', normalizedEmail, ip);
-      logAccess({ action: 'login_failed', path: '/super/login',
+      await logAccess({ action: 'login_failed', path: '/super/login',
         ipAddress: request.headers.get('x-forwarded-for'),
         userAgent: request.headers.get('user-agent'),
         statusCode: 401, details: { email: normalizedEmail } });
@@ -91,7 +91,7 @@ export async function POST(request: NextRequest) {
     );
 
     // 5) 로그인 성공 기록
-    logAccess({ userId: user.id, action: 'login', path: '/super/login',
+    await logAccess({ userId: user.id, action: 'login', path: '/super/login',
       ipAddress: request.headers.get('x-forwarded-for'),
       userAgent: request.headers.get('user-agent'),
       statusCode: 200 });
