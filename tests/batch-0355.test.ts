@@ -73,7 +73,8 @@ describe('클립보드', () => {
   });
   it('말풍선이 이 함수로 복사하고 실패를 알린다', () => {
     const src = readFileSync('src/components/chat/MessageBubble.tsx', 'utf8');
-    expect(src).toMatch(/await copyAnswer\(content\)/);
+    // 인용한 근거를 덧붙인 글(2026-12-01, `answerCopyMarkdown`)
+    expect(src).toMatch(/await copyAnswer\(answerCopyMarkdown\(content, sources\)\)/);
     expect(src).not.toMatch(/clipboard\.writeText\(content\)/);
     expect(src).toMatch(/COPY_FAILED_TEXT/);
   });

@@ -638,6 +638,7 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
       // 멈춘 답은 받은 데까지 — 아무것도 받기 전에 멈췄으면 그렇다고 적는다(빈 답은 이어지는 대화 이력에서 어긋난다)
       assistantText: result.stopped && !result.text.trim() ? STOPPED_EMPTY_TEXT : result.text,
       stopped: result.stopped,
+      historyDropped: turn.historyDropped,
       chunks: turn.chunks,
       // 조회 단계의 원문 링크도 답변 출처로 — 답이 '출처를 밝히라'는 지시를 따랐는지 사람이 원문으로 확인한다
       links: dedupeLinks([...result.links, ...appRecords.flatMap(step => step.kind === 'lookup' && step.status === 'completed' ? step.sources ?? [] : [])]),
@@ -711,7 +712,7 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
     }
   }
 
-  send({ event: 'done', data: { usage: result.usage, title, number_check: numberCheck, ...(saveError ? {} : { message_id: messageIds.assistant }), ...(result.stopped ? { stopped: true } : {}) } });
+  send({ event: 'done', data: { usage: result.usage, title, number_check: numberCheck, ...(saveError ? {} : { message_id: messageIds.assistant }), ...(result.stopped ? { stopped: true } : {}), ...(turn.historyDropped ? { history_dropped: turn.historyDropped } : {}) } });
   // 결과 보내기 — 답을 다 보낸 뒤 그 자리에서 한 번(2026-11-27, 예전엔 5분 실행기를 기다림). 실패하면 실행기가 다시 보낸다
   const sendNow = deps.deliverNow ?? (deps.enqueueOutbound ? null : deliverNow);
   if (queuedDelivery && sendNow) await sendNow(messageIds.assistant).catch(() => undefined);

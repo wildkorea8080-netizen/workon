@@ -25,7 +25,7 @@ export type TurnEvent =
   | { event: 'tool_end'; data: { name: string; ok: boolean; sources: ToolSource[]; files: GeneratedFileRef[] } }
   | { event: 'tool_limit'; data: { rounds: number } }
   | { event: 'error'; data: { message: string } }
-  | { event: 'done'; data: { usage: LlmUsage; title: string | null; number_check: { unverified: string[]; rechecked?: { value: string; source: string }[] } | null; message_id?: string; stopped?: boolean } };
+  | { event: 'done'; data: { usage: LlmUsage; title: string | null; number_check: { unverified: string[]; rechecked?: { value: string; source: string }[] } | null; message_id?: string; stopped?: boolean; history_dropped?: number } };
 
 export type SendEvent = (event: TurnEvent) => void;
 
@@ -69,6 +69,8 @@ export interface PreparedTurn {
   chunks: RetrievedChunk[];
   /** '문서 없이 일반 답변 받기'로 답한 턴 — 답변 행 `source_references.documents_skipped` */
   documentsSkipped: boolean;
+  /** 앞 대화가 길어 글자 수 예산에 걸려 덜어 낸 메시지 수(2026-12-01) — 있으면 답에 밝힌다 */
+  historyDropped?: number;
   /** '문서 좁히기'로 고른 태그로 찾은 턴 — 답변 행 `source_references.doc_tags`(2026-11-23) */
   docTags?: string[];
   /** 적용 기준일로 찾은 턴 — 답변 행 `source_references.basis_date`(2026-11-26) */

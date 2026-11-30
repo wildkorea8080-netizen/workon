@@ -31,6 +31,16 @@ export function pastedTextFile(text: string): { name: string; body: string; type
 
 export const PASTE_AS_FILE_LABEL = '글을 파일로 붙이기';
 
+/** 앞 대화를 덜어 내고 답한 턴의 말풍선 안내(2026-12-01) — 직원은 AI가 앞 내용을 다 본 줄 안다 */
+export function historyDroppedNote(n: number): string {
+  return `앞 대화가 길어 오래된 메시지 ${n.toLocaleString('ko-KR')}개는 AI가 보지 않고 답했습니다 — 처음 내용이 필요하면 새 대화에서 다시 물어 주세요.`;
+}
+
+/** 저장·이벤트에서 온 값 — 1 이상의 정수만 */
+export function readHistoryDropped(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined;
+}
+
 /** 서버가 받는 질문인가 — 앞뒤 공백은 세지 않는다(화면도 다듬어 보낸다) */
 export function questionLength(text: string): number {
   return text.trim().length;

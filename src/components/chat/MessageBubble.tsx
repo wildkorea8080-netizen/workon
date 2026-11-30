@@ -18,6 +18,8 @@ import { basisDateNote } from '@/lib/chat-basis-date';
 import { NUMBER_RECHECK_NOTE, type RecheckedNumber } from '@/lib/assistant/number-research';
 import { STOPPED_NOTE } from '@/lib/assistant/stop-spec';
 import { answerCharCount, copyAnswer, COPY_FAILED_TEXT } from '@/lib/answer-copy';
+import { answerCopyMarkdown } from './conversation-copy';
+import { historyDroppedNote } from '@/lib/chat-limits';
 import { CHAR_COUNT_BUTTON_TEXT, charCountLabel } from '@/lib/char-count';
 import { QUOTE_BUTTON_TEXT, selectedTextWithin } from '@/lib/chat-quote';
 
@@ -56,6 +58,8 @@ interface MessageBubbleProps {
   basisDate?: string;
   /** 직원이 도중에 멈춘 답(2026-11-28) — 말풍선 위에 작게 */
   stopped?: boolean;
+  /** 앞 대화가 길어 AI가 보지 않은 메시지 수(2026-12-01) */
+  historyDropped?: number;
   /** 말풍선 위 작은 이름표(예: '근거로 고쳐 쓴 답', 2026-11-08) */
   badge?: string;
   /** 참고 문서를 불러오지 못해 거절된 안내 — 오류가 아니라 안내로 그리고 단추를 붙인다 */
@@ -73,7 +77,7 @@ interface MessageBubbleProps {
 
 export default function MessageBubble({
   role, content, imagePreviews, attachments, sources, links, files, numberCheck, numberRechecked,
-  documentsSkipped, docTags, basisDate, stopped, badge, refusal, refusalDisabled, onRetry, onSkipDocuments, onOpenSource, onQuote, error,
+  documentsSkipped, docTags, basisDate, stopped, historyDropped, badge, refusal, refusalDisabled, onRetry, onSkipDocuments, onOpenSource, onQuote, error,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -110,7 +114,8 @@ export default function MessageBubble({
 
   // 한글·메일에 붙이면 표·굵게가 서식으로 들어가게 두 벌로 담는다(마크다운 기호를 그대로 붙이지 않음)
   const handleCopy = async () => {
-    const ok = await copyAnswer(content);
+    // 답이 인용한 근거([n])가 있으면 그 출처를 '참고 자료'로 덧붙인다(2026-12-01, `answerCopyMarkdown`)
+    const ok = await copyAnswer(answerCopyMarkdown(content, sources));
     setCopyFailed(!ok);
     if (ok) {
       setCopied(true);
@@ -142,6 +147,9 @@ export default function MessageBubble({
         )}
         {!isUser && stopped && (
           <span className="mb-1 text-[11px] text-amber-700">{STOPPED_NOTE}</span>
+        )}
+        {!isUser && !error && historyDropped && (
+          <span className="mb-1 text-[11px] text-amber-700">{historyDroppedNote(historyDropped)}</span>
         )}
         {!isUser && !error && badge && (
           <span className="mb-1 text-[11px] font-semibold text-ws-accent-text">{badge}</span>
@@ -422,7 +430,7 @@ export default function MessageBubble({
             )}
           </button>
           {counted?.of === content ? (
-            <span className="text-xs text-slate-500" title="복사해 붙일 글 기준(줄바꿈은 빼고 셈)">{counted.label}</span>
+            <span className="text-xs text-slate-500" title="답 글 기준(덧붙는 참고 자료 줄·줄바꿈은 빼고 셈)">{counted.label}</span>
           ) : (
             <button
               type="button"

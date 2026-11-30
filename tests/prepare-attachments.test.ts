@@ -56,7 +56,7 @@ vi.mock('@/lib/model-policy', () => ({
   getAllowedModelIds: async () => ['claude-sonnet-4-6'],
   resolveModel: () => ({ modelId: 'claude-sonnet-4-6', substituted: false }),
 }));
-vi.mock('@/lib/assistant/history', () => ({ loadHistory: async () => [] }));
+vi.mock('@/lib/assistant/history', () => ({ loadHistory: async () => [], loadHistoryInfo: async () => ({ messages: [], dropped: 0 }), HistoryReadError: class extends Error {} }));
 
 const store = {
   check: { ok: true } as { ok: true } | { ok: false; message: string },

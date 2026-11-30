@@ -150,6 +150,7 @@ export const API_ROUTES: readonly string[] = [
   'my-library/[id]',
   'my-library/[id]/original',
   'my/attention',
+  'my/instructions',
   'my/password',
   'my/prompts',
   'my/prompts/[id]',

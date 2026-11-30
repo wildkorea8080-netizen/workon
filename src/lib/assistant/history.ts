@@ -9,6 +9,11 @@ import { fitHistory } from '@/lib/chat-limits';
  * 답변을 근거로 고쳐 썼으면(2026-11-08, `revised`) 다음 턴은 고쳐 쓴 답을 앞 답변으로 본다 — 직원이 고친 숫자를 믿고 이어 묻기 때문이다
  */
 export function trimHistory(rowsNewestFirst: { role: string; content: string | null; revised?: string | null }[]): LlmMessage[] {
+  return fitHistory(orderHistory(rowsNewestFirst));
+}
+
+/** 시간순으로 되돌리고 다듬기만(글자 수 예산 전) */
+function orderHistory(rowsNewestFirst: { role: string; content: string | null; revised?: string | null }[]): { role: 'user' | 'assistant'; content: string }[] {
   const history = [...rowsNewestFirst]
     .reverse()
     .map((m) => ({ role: m.role, content: m.role === 'assistant' && typeof m.revised === 'string' && m.revised.trim() ? m.revised : m.content }))
@@ -17,8 +22,7 @@ export function trimHistory(rowsNewestFirst: { role: string; content: string | n
 
   // Claude는 user 메시지로 시작해야 한다
   while (history.length > 0 && history[0].role !== 'user') history.shift();
-  // 글자 수 예산 안으로(2026-11-30) — 긴 글이 쌓여 모델 입력 한도를 넘으면 그 대화의 다음 질문이 모두 오류로 끝났다
-  return fitHistory(history);
+  return history;
 }
 
 /**
@@ -40,6 +44,14 @@ export class HistoryReadError extends Error {
  * 앞 대화 없이 모델에 가서 엉뚱한 답이 오류 없이 나갔다(대화 화면에는 앞 턴이 그대로 보여 직원은 알 수 없다).
  */
 export async function loadHistory(conversationId: string): Promise<LlmMessage[]> {
+  return (await loadHistoryInfo(conversationId)).messages;
+}
+
+/**
+ * 앞 턴들과, 글자 수 예산(2026-11-30 — 긴 글이 쌓여 모델 입력 한도를 넘으면 그 대화의 다음 질문이 모두 오류로 끝났다)에
+ * 걸려 덜어 낸 메시지 수(2026-12-01) — 덜어 냈으면 답에 그렇다고 밝힌다(직원은 AI가 앞 내용을 다 본 줄 안다)
+ */
+export async function loadHistoryInfo(conversationId: string): Promise<{ messages: LlmMessage[]; dropped: number }> {
   const { data, error } = await supabaseAdmin
     .from('messages')
     .select('role, content, revised:source_references->revision->>text')
@@ -48,5 +60,7 @@ export async function loadHistory(conversationId: string): Promise<LlmMessage[]>
     .order('role', { ascending: true })
     .limit(HISTORY_MESSAGE_LIMIT);
   if (error) throw new HistoryReadError((error as { code?: string }).code ?? 'error');
-  return trimHistory((data ?? []) as unknown as { role: string; content: string | null; revised: string | null }[]);
+  const ordered = orderHistory((data ?? []) as unknown as { role: string; content: string | null; revised: string | null }[]);
+  const messages = fitHistory(ordered);
+  return { messages, dropped: ordered.length - messages.length };
 }

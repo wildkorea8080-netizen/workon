@@ -5,6 +5,7 @@ import { deleteConversationFiles } from '@/lib/generated-files';
 import { deleteConversationAttachments } from '@/lib/attachments/store';
 import { loadConversationFeedback } from '@/lib/message-feedback';
 import { cleanConversationTitle, MAX_CONVERSATION_TITLE } from '@/lib/conversation-title';
+import { conversationAgentUsable } from '@/lib/conversation-agent';
 import { MAX_PINNED_CONVERSATIONS, PIN_LIMIT_MESSAGE, pinnedFromBody } from '@/lib/conversation-pin';
 
 // .single()이 '행 없음'일 때 주는 코드 — 그 밖의 오류는 못 읽은 것이다(2026-11-19)
@@ -65,8 +66,12 @@ export async function GET(
     }
 
     // 내가 남긴 답변 평가(0064) — 못 읽으면 빈 값(대화는 그대로 연다)
-    const feedback = await loadConversationFeedback(session.user.id, conversationId);
-    return NextResponse.json({ ok: true, data: { ...conversation, feedback } });
+    // 이 비서를 지금 쓸 수 있는지(2026-12-01) — 쓸 수 없으면 화면이 입력창을 막고 까닭을 보인다(못 읽으면 null — 막지 않음)
+    const [feedback, agentUsable] = await Promise.all([
+      loadConversationFeedback(session.user.id, conversationId),
+      conversationAgentUsable(session, (conversation as { agent_id?: unknown }).agent_id),
+    ]);
+    return NextResponse.json({ ok: true, data: { ...conversation, feedback, agent_usable: agentUsable } });
   } catch (error) {
     console.error('대화 상세 조회 중 오류:', error);
     return NextResponse.json(

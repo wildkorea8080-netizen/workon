@@ -62,8 +62,9 @@ describe('대화 준비 — 원본 확인', () => {
   const src = readFileSync('src/lib/assistant/prepare.ts', 'utf8');
 
   it('이력을 못 읽으면 답하지 않는다(503)', () => {
-    expect(src).toContain("import { HistoryReadError, loadHistory } from './history';");
-    expect(src).toMatch(/try \{\s*history = await loadHistory\(conversationId\);\s*\} catch \(err\) \{\s*if \(err instanceof HistoryReadError\) return reject\([^)]*, 503\);/);
+    // 덜어 낸 수도 함께 읽는다(2026-12-01 `loadHistoryInfo`) — 못 읽으면 던지는 것은 같다
+    expect(src).toContain("import { HistoryReadError, loadHistoryInfo } from './history';");
+    expect(src).toMatch(/try \{\s*\(\{ messages: history, dropped: historyDropped \} = await loadHistoryInfo\(conversationId\)\);\s*\} catch \(err\) \{\s*if \(err instanceof HistoryReadError\) return reject\([^)]*, 503\);/);
   });
 
   it('비서·대화를 못 읽은 것을 404로 보지 않는다', () => {

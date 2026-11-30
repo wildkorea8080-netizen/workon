@@ -96,6 +96,9 @@ export async function withdrawUser(userId: string, actorId: string): Promise<Wit
   // 자주 쓰는 문구(0138) — 개인 글이라 지운다
   const { error: promptError } = await supabaseAdmin.from('saved_prompts').delete().eq('user_id', userId);
   if (promptError) return dbFailure('자주 쓰는 문구 삭제', userId, promptError);
+  // 내 답변 지침(0140) — 개인 글이라 지운다(사용자 행은 남아 연쇄 삭제가 닿지 않는다)
+  const { error: instructionsError } = await supabaseAdmin.from('user_chat_instructions').delete().eq('user_id', userId);
+  if (instructionsError) return dbFailure('답변 지침 삭제', userId, instructionsError);
   // 앱 예약 — 저장한 입력값이 개인 내용이라 지운다. 앱 연동 — 외부 시스템이 더 부르지 못하게 회수한다(실행 때도 계정 검사가 막지만 '쓰는 중'으로 남지 않게)
   // 예약의 올린 파일 사본(0073)은 지운 행에서 경로를 받아 ⑤에서 지운다
   const { data: removedSchedules, error: scheduleError } = await supabaseAdmin.from('app_schedules').delete().eq('user_id', userId).select('files');

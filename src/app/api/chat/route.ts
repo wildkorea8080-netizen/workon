@@ -5,6 +5,8 @@ import { jsonError } from '@/lib/agent-route-helpers';
 import { prepareTurn } from '@/lib/assistant/prepare';
 import { streamTurn } from '@/lib/assistant/stream';
 import { readStopRequest } from '@/lib/assistant/stop';
+import { readChatInstructions } from '@/lib/chat-instructions';
+import { logSystem } from '@/lib/logger';
 import type { TurnEvent } from '@/lib/assistant/types';
 
 /**
@@ -25,7 +27,14 @@ export async function POST(request: NextRequest) {
 
     const body = await readJsonObject(request);
     if (!body) return jsonError(BAD_BODY_MESSAGE, 400);
-    const prepared = await prepareTurn(session, body);
+    // 내 답변 지침(2026-12-01, 0140) — 대화 화면만. 못 읽으면 지침 없이 답한다(대화를 막지 않음 — 운영 기록에 남김)
+    let personalInstructions = '';
+    try {
+      personalInstructions = await readChatInstructions(session.user.id);
+    } catch (err) {
+      await logSystem({ level: 'warning', category: 'database', message: '답변 지침을 읽지 못해 지침 없이 답했습니다', details: { code: (err as { code?: string })?.code ?? 'unknown' } });
+    }
+    const prepared = await prepareTurn(session, body, personalInstructions ? { personalInstructions } : {});
     if (!prepared.ok) {
       // 능력 preflight 거절(참고 문서를 불러오지 못함 등)은 화면이 버튼을 고르도록 error.code에 싣는다.
       // 다른 거절은 지금 모양({ message, details }) 그대로

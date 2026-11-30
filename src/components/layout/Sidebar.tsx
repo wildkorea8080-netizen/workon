@@ -1,12 +1,13 @@
 'use client';
 
+import { bulkAskText, bulkResultText, deleteMany, MAX_BULK_DELETE, toggleChoice } from '@/lib/conversation-bulk';
 import { appendConversationPage, conversationPageUrl, LOAD_MORE_FAILED, LOAD_MORE_LABEL, mayHaveMore } from '@/lib/conversation-page';
 import { setPendingJump } from '@/lib/chat-jump';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { isImeComposing } from '@/lib/ime';
 import { MAX_CONVERSATION_TITLE } from '@/lib/conversation-title';
-import { actionErrorText, emptyListText, fetchOkJson, serverErrorText } from '@/lib/ok-json';
+import { actionErrorText, emptyListText, fetchOkJson, requestJson, serverErrorText } from '@/lib/ok-json';
 import { latestGate } from '@/lib/latest-request';
 import { searchActive, SEARCH_FAILED } from './conversation-search-ui';
 import { splitPinned } from '@/lib/conversation-pin';
@@ -160,6 +161,41 @@ export default function Sidebar({
     }
   };
 
+  // 여러 개 지우기(2026-12-01, `conversation-bulk.ts`) — 고르는 중·고른 대화·지울지 묻는 중·지우는 중(진행)·못 지움
+  const [choosing, setChoosing] = useState(false);
+  const [chosen, setChosen] = useState<Set<string>>(() => new Set());
+  const [bulkAsk, setBulkAsk] = useState(false);
+  const [bulkProgress, setBulkProgress] = useState<string | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const endChoosing = () => { setChoosing(false); setChosen(new Set()); setBulkAsk(false); setBulkError(null); };
+  const runBulkDelete = async () => {
+    const ids = [...chosen];
+    if (ids.length === 0 || bulkProgress) return;
+    setBulkAsk(false);
+    setBulkError(null);
+    const { deleted, failed } = await deleteMany(
+      ids,
+      async (id) => {
+        const r = await requestJson(`/api/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        return r.ok;
+      },
+      (done, total) => setBulkProgress(`지우는 중 ${done}/${total}`),
+    );
+    setBulkProgress(null);
+    // 서버가 지운 것만 목록에서 뺀다 — 못 지운 것은 고른 채로 남겨 다시 누를 수 있게
+    const gone = new Set(deleted);
+    patchLists(prev => prev.filter(c => !gone.has(c.id)));
+    if (selectedConversationId && gone.has(selectedConversationId)) onNewConversation();
+    const message = bulkResultText(deleted.length, failed.length);
+    if (message) {
+      setChosen(new Set(failed));
+      setBulkError(message);
+      return;
+    }
+    endChoosing();
+    showToast(`대화 ${deleted.length}개를 지웠습니다.`);
+  };
+
   // 대화 고정(2026-11-30) — 서버가 바꾼 뒤에만 목록을 고친다
   const handleTogglePin = async (c: Conversation, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -310,6 +346,26 @@ export default function Sidebar({
             className="w-full bg-[#FAFBFD] border border-[#E7E9F1] text-slate-800 placeholder-slate-400 pl-8 pr-3 py-2 rounded-lg text-xs focus:border-ws-accent-text focus:outline-none focus:ring-2 focus:ring-ws-accent-text/20"
           />
         </div>
+        {/* 여러 개 지우기 — 고르는 동안은 대화를 열지 않고 누르면 고른다 */}
+        {!choosing ? (
+          filtered.length > 0 && (
+            <button type="button" onClick={() => { setChoosing(true); setBulkError(null); }} className="mt-1 text-[11px] text-slate-500 hover:text-ws-accent-text">여러 개 지우기</button>
+          )
+        ) : (
+          <div className="mt-1 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2 text-[11px] text-slate-700">
+            <p>{bulkProgress ?? `고른 대화 ${chosen.size}개${chosen.size >= MAX_BULK_DELETE ? `(한 번에 ${MAX_BULK_DELETE}개까지)` : ''}`}</p>
+            {bulkAsk && <p role="alert" className="text-red-700">{bulkAskText(chosen.size)}</p>}
+            {bulkError && <p role="alert" className="text-amber-700">{bulkError}</p>}
+            <div className="flex gap-1">
+              {bulkAsk ? (
+                <button type="button" disabled={Boolean(bulkProgress)} onClick={() => void runBulkDelete()} className="rounded bg-red-600 px-2 py-0.5 text-white hover:bg-red-700 disabled:opacity-50">지우기</button>
+              ) : (
+                <button type="button" disabled={chosen.size === 0 || Boolean(bulkProgress)} onClick={() => setBulkAsk(true)} className="rounded border border-red-300 px-2 py-0.5 text-red-700 hover:bg-red-50 disabled:opacity-40">고른 대화 지우기</button>
+              )}
+              <button type="button" disabled={Boolean(bulkProgress)} onClick={endChoosing} className="rounded border border-slate-300 px-2 py-0.5 hover:bg-white disabled:opacity-40">그만두기</button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 대화 목록 */}
@@ -329,7 +385,9 @@ export default function Sidebar({
                   <ConvItem
                     c={c}
                     selected={selectedConversationId === c.id}
-                    onSelect={() => {
+                    choosing={choosing}
+                    checked={chosen.has(c.id)}
+                    onSelect={choosing ? () => { setBulkAsk(false); setChosen(prev => toggleChoice(prev, c.id)); } : () => {
                       // 내용에서 찾은 대화는 열 때 찾은 자리로(2026-11-30, `chat-jump.ts`)
                       if (c.snippet) setPendingJump(c.id, searchTerm);
                       onConversationSelect(c.id);
@@ -370,7 +428,9 @@ export default function Sidebar({
                     key={c.id}
                     c={c}
                     selected={selectedConversationId === c.id}
-                    onSelect={() => onConversationSelect(c.id)}
+                    choosing={choosing}
+                    checked={chosen.has(c.id)}
+                    onSelect={choosing ? () => { setBulkAsk(false); setChosen(prev => toggleChoice(prev, c.id)); } : () => onConversationSelect(c.id)}
                     onDelete={handleDelete}
                     onShare={handleShare}
                     onUnshare={handleUnshare}
@@ -422,6 +482,9 @@ export default function Sidebar({
 interface ConvItemProps {
   c: Conversation;
   selected: boolean;
+  /** 여러 개 지우기로 고르는 중 — 손잡이 대신 고르기 칸 */
+  choosing?: boolean;
+  checked?: boolean;
   onSelect: () => void;
   onDelete: (id: string, e: React.MouseEvent) => void;
   onShare: (id: string, e: React.MouseEvent) => void;
@@ -436,7 +499,7 @@ interface ConvItemProps {
 }
 
 function ConvItem({
-  c, selected, onSelect, onDelete, onShare, onUnshare, onTogglePin, onStartRename,
+  c, selected, choosing = false, checked = false, onSelect, onDelete, onShare, onUnshare, onTogglePin, onStartRename,
   renamingId, renameValue, onRenameChange, onRenameSubmit, onRenameCancel,
 }: ConvItemProps) {
   const isRenaming = renamingId === c.id;
@@ -449,9 +512,13 @@ function ConvItem({
         selected ? 'bg-ws-accent-soft' : 'hover:bg-slate-50'
       }`}
     >
+      {choosing ? (
+        <input type="checkbox" readOnly checked={checked} aria-label={`${c.title} 고르기`} className="mt-1 h-3.5 w-3.5 flex-shrink-0 accent-red-600 pointer-events-none" />
+      ) : (
       <div className={`w-6 h-6 rounded-md ${color} flex items-center justify-center text-white text-[10px] font-bold flex-shrink-0 mt-0.5`}>
         {(c.agent?.name || '?').slice(0, 1)}
       </div>
+      )}
 
       <div className="flex-1 min-w-0">
         {isRenaming ? (
@@ -479,8 +546,8 @@ function ConvItem({
         )}
       </div>
 
-      {/* 호버 액션 아이콘 */}
-      {!isRenaming && (
+      {/* 호버 액션 아이콘 — 고르는 중에는 숨긴다 */}
+      {!isRenaming && !choosing && (
         <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity flex-shrink-0">
           {/* 고정 — 자주 다시 여는 대화를 목록 맨 위에(0139) */}
           <button

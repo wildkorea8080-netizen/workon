@@ -52,7 +52,8 @@ describe('잇기', () => {
   });
   it('화면은 보내기 전에 막고 글자 수를 보인다', () => {
     expect(chat).toContain('if (questionTooLong) return;');
-    expect(chat).toMatch(/fileAttach\.busy \|\|\s*questionTooLong\s*\}/);
+    // 쓸 수 없는 비서의 대화(2026-12-01 `agentBlocked`)도 보내기 단추를 막는다
+    expect(chat).toMatch(/fileAttach\.busy \|\|\s*questionTooLong \|\|\s*agentBlocked\s*\}/);
     expect(chat).toContain('questionChars >= QUESTION_COUNT_FROM');
   });
 });

@@ -26,7 +26,8 @@ import {
 import { attachmentRequestError, toTurnAttachments } from './attachments';
 import type { RetrievedChunk } from '@/lib/db';
 import { buildSystemPrompt, buildUserContent, storedUserContent } from './prompt';
-import { HistoryReadError, loadHistory } from './history';
+import { instructionsAddendum } from '@/lib/chat-instructions-spec';
+import { HistoryReadError, loadHistoryInfo } from './history';
 import { QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
 import { validateAppDefinition, renderAppInput, appOutputInstruction, appLookupAgentIds, APP_MAX_FILES } from '@/lib/apps/definition';
 import { checkLookupAgents } from '@/lib/apps/app-doc-lookup';
@@ -117,8 +118,8 @@ export async function previousUserQuestion(conversationId: string, userId: strin
 export async function prepareTurn(
   session: Session,
   body: Record<string, unknown>,
-  /** 사용량 예약(0122) — 시험이 바꿔 끼운다 */
-  { reservationIo }: { reservationIo?: ReservationIo } = {},
+  /** 사용량 예약(0122) — 시험이 바꿔 끼운다. 내 답변 지침(0140) — 대화 라우트만 넘긴다(입력형 앱 실행에는 붙이지 않음) */
+  { reservationIo, personalInstructions }: { reservationIo?: ReservationIo; personalInstructions?: string } = {},
 ): Promise<PrepareOutcome> {
   const { agent_id, message: rawMessage, conversation_id, images, attachment_ids } = body;
   // '문서 없이 일반 답변 받기'. 정확히 true일 때만 — 다른 값으로 문서 찾기가 꺼지면 안 된다
@@ -306,7 +307,9 @@ export async function prepareTurn(
   // ── 대화 ──
   const isNewConversation = !(typeof conversation_id === 'string' && conversation_id);
   let conversationId: string;
-  let history: Awaited<ReturnType<typeof loadHistory>> = [];
+  let history: Awaited<ReturnType<typeof loadHistoryInfo>>['messages'] = [];
+  // 글자 수 예산에 걸려 덜어 낸 앞 메시지 수(2026-12-01) — 답에 밝힌다
+  let historyDropped = 0;
   if (!isNewConversation) {
     const { data: existing, error: conversationReadError } = await supabaseAdmin
       .from('conversations')
@@ -324,7 +327,7 @@ export async function prepareTurn(
     }
     // 앞 턴을 못 읽으면 답하지 않는다 — 빈 이력으로 이어 가면 앞 대화 없이 엉뚱한 답이 오류 없이 나간다(2026-11-18)
     try {
-      history = await loadHistory(conversationId);
+      ({ messages: history, dropped: historyDropped } = await loadHistoryInfo(conversationId));
     } catch (err) {
       if (err instanceof HistoryReadError) return reject('앞 대화를 지금 읽지 못해 답하지 않았습니다. 잠시 뒤 다시 보내 주세요.', 503);
       throw err;
@@ -437,7 +440,7 @@ export async function prepareTurn(
   // — 앱 실행에는 대화용 웹 검색 지시문도 싣지 않는다(마지막 단계에는 도구가 없다 — 웹 자료는 웹 검색 조회 단계의 결과로만 온다)
   const serverTools = !definition.value ? prepared.find((p) => p.serverTools?.webSearch)?.serverTools : undefined;
   const { tools } = toolsFor(capabilities, ctx);
-  const systemPrompt = buildSystemPrompt(agent.system_prompt, [...prepared.map((p, i) => (definition.value && capabilities[i]?.id === 'web_search' ? undefined : p.systemAddendum)), definition.value ? appOutputInstruction(definition.value) : undefined]);
+  const systemPrompt = buildSystemPrompt(agent.system_prompt, [...prepared.map((p, i) => (definition.value && capabilities[i]?.id === 'web_search' ? undefined : p.systemAddendum)), definition.value ? appOutputInstruction(definition.value) : undefined, !definition.value && personalInstructions ? instructionsAddendum(personalInstructions) : undefined]);
   const messages: PreparedTurn['messages'] = [...history, { role: 'user', content: buildUserContent(message + fileContext, attachedImages) }];
 
   // 앱 실행의 사용량 예약(0122) — 많으면 쓸 금액을 금액 한도에 예약하고, 모자라면 도중에 멈추지 않도록 시작하지 않는다(맨 끝 — 앞의 거절이 예약을 남기지 않게)
@@ -484,6 +487,7 @@ export async function prepareTurn(
       isNewConversation,
       chunks,
       documentsSkipped: prepared.some((p) => p.documentsSkipped === true),
+      ...(historyDropped > 0 ? { historyDropped } : {}),
       docTags: prepared.find((p) => p.docTags?.length)?.docTags,
       basisDate: prepared.find((p) => p.basisDate)?.basisDate,
       docDropped: dropped ?? null,

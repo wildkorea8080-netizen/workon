@@ -86,7 +86,7 @@ describe('라우트·화면·마이그레이션', () => {
     const ui = readFileSync('src/components/chat/SavedPromptPicker.tsx', 'utf8');
     expect(ui).toMatch(/if \(!r\.ok\) \{ setError\(serverErrorText/);
     expect(ui).toMatch(/\{unread \? null : prompts === null/);
-    expect(readFileSync('src/components/chat/ChatInterface.tsx', 'utf8')).toMatch(/<SavedPromptPicker disabled=\{isLoading\} current=\{inputMessage\}/);
+    expect(readFileSync('src/components/chat/ChatInterface.tsx', 'utf8')).toMatch(/<SavedPromptPicker disabled=\{false\} current=\{inputMessage\}/); // 답을 받는 동안에도 넣기(2026-12-01)
   });
   it('탈퇴 처리가 지우고, 표는 RLS를 켜고 공개 키 권한을 거둔다', () => {
     expect(readFileSync('src/lib/user-withdrawal.ts', 'utf8')).toMatch(/from\('saved_prompts'\)\.delete\(\)\.eq\('user_id', userId\)/);

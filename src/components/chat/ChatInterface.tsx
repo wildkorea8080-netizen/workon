@@ -1,8 +1,10 @@
 'use client';
 
+import { LOGIN_AGAIN_LABEL, questionToRestore, sessionEndedText } from '@/lib/session-ended';
+import { AGENT_UNUSABLE_NOTE, AGENT_UNUSABLE_PLACEHOLDER, agentUnusable } from '@/lib/agent-unusable';
 import { findJumpTarget, JUMP_HIGHLIGHT_MS, jumpDomId, takePendingJump } from '@/lib/chat-jump';
 import { canRetryTurn, retryRequest, RETRY_TURN_LABEL, type TurnFailure } from '@/lib/chat-retry';
-import { PASTE_AS_FILE_LABEL, pastedTextFile, QUESTION_COUNT_FROM, QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
+import { PASTE_AS_FILE_LABEL, pastedTextFile, readHistoryDropped, QUESTION_COUNT_FROM, QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
 import { useState, useRef, useEffect, useCallback, type DragEvent } from 'react';
 import { actionErrorText, requestJson, serverErrorText } from '@/lib/ok-json';
 import { useBranding } from '@/lib/use-branding';
@@ -18,6 +20,7 @@ import { isBasisDate } from '@/lib/chat-basis-date';
 import { useFileAttachments } from './useFileAttachments';
 import ReusableFilePicker from './ReusableFilePicker';
 import SavedPromptPicker from './SavedPromptPicker';
+import ChatInstructionsButton from './ChatInstructionsButton';
 import { insertPrompt } from '@/lib/saved-prompts-spec';
 import AnswerFeedback from './AnswerFeedback';
 import type { MessageFeedback } from '@/lib/message-feedback-spec';
@@ -90,10 +93,14 @@ interface Message {
   /** 참고 문서를 불러오지 못해 거절된 안내 말풍선 — 다시 묻기·일반 답변 단추가 붙는다 */
   refusal?: boolean;
   error?: string;
+  /** 로그인이 끝나 거절된 요청(2026-12-01) — '다시 로그인' 단추 */
+  sessionEnded?: boolean;
   /** 다시 보낼 수 있는 실패(2026-11-30, `chat-retry.ts`) — 마지막 말풍선이면 '다시 보내기' 단추 */
   retryable?: boolean;
   /** 직원이 도중에 멈춘 답(2026-11-28) */
   stopped?: boolean;
+  /** 앞 대화가 길어 AI가 보지 않은 메시지 수(2026-12-01) */
+  historyDropped?: number;
   /** 저장된 답변의 DB id — 평가할 수 있다(불러온 답변은 id, 방금 받은 답변은 done의 message_id) */
   savedId?: string;
   /** 내가 남긴 평가(0064) */
@@ -113,6 +120,9 @@ interface TurnRequest {
   /** 적용 기준일(2026-11-26) — 비면 오늘 기준 */
   basisDate: string;
 }
+
+/** 답을 받는 동안의 입력창 안내 — 다음 질문은 적어 둘 수 있고 보내기는 답이 끝난 뒤 */
+export const ANSWER_WAIT_PLACEHOLDER = '답을 받는 동안 다음 질문을 적어 둘 수 있습니다 — 보내기는 답이 끝난 뒤에';
 
 /** 서버 거절 코드 — 문서 보관소(NODA)를 부르지 못했다 */
 const DOCUMENTS_UNAVAILABLE_CODE = 'documents_unavailable';
@@ -178,6 +188,8 @@ export default function ChatInterface({
   const [loadingConv, setLoadingConv] = useState(false);
   // 저장된 대화를 열다 못 읽은 것(2026-11-20) — 빈 새 대화 안내·앞 대화의 메시지로 보이지 않게. '다시 불러오기'는 convReload를 올린다
   const [convLoadError, setConvLoadError] = useState<string | null>(null);
+  // 이 대화의 비서를 더 쓸 수 없다(2026-12-01, `agent-unusable.ts`) — 입력창을 막고 까닭을 보인다
+  const [agentBlocked, setAgentBlocked] = useState(false);
   const [convReload, setConvReload] = useState(0);
   // 현재 실행 중인 도구 이름 (없으면 null)
   const [activeTool, setActiveTool] = useState<string | null>(null);
@@ -311,6 +323,7 @@ export default function ChatInterface({
     followBottom();
     setOpenSource(null);
 
+    setAgentBlocked(false);
     if (step === 'blank' || !conversationId) {
       setMessages([]);
       setConvLoadError(null);
@@ -326,13 +339,14 @@ export default function ChatInterface({
     setJumpTarget(null);
     setConvLoadError(null);
     setLoadingConv(true);
-    fetchConversation<{ messages?: unknown[]; feedback?: Record<string, MessageFeedback> }>(conversationId)
+    fetchConversation<{ messages?: unknown[]; feedback?: Record<string, MessageFeedback>; agent_usable?: unknown }>(conversationId)
       .then((loaded) => {
         if (!active) return;
         if (!loaded.ok) {
           setConvLoadError(loaded.notFound ? CONV_NOT_FOUND : CONV_LOAD_FAILED);
           return;
         }
+        setAgentBlocked(agentUnusable(loaded.data.agent_usable));
         const result = { data: loaded.data };
         // 출처는 source_references(JSONB)에 들어 있다.
         // 예전에는 m.sources를 읽어 항상 undefined였고, 대화를 다시 열면
@@ -354,6 +368,7 @@ export default function ChatInterface({
                 number_check?: { unverified?: string[]; rechecked?: unknown };
                 documents_skipped?: boolean;
                 stopped?: boolean;
+                history_dropped?: unknown;
                 doc_tags?: unknown;
                 basis_date?: unknown;
                 revision?: unknown;
@@ -386,6 +401,7 @@ export default function ChatInterface({
                 ? true
                 : undefined,
               stopped: m.role === 'assistant' && m.source_references?.stopped === true ? true : undefined,
+              historyDropped: m.role === 'assistant' ? readHistoryDropped(m.source_references?.history_dropped) : undefined,
               docTags: m.role === 'assistant' && Array.isArray(m.source_references?.doc_tags) && m.source_references.doc_tags.every((t) => typeof t === 'string') && m.source_references.doc_tags.length
                 ? (m.source_references.doc_tags as string[])
                 : undefined,
@@ -571,6 +587,9 @@ export default function ChatInterface({
     });
   };
 
+  // 지금 입력창 글 — 응답을 기다린 뒤(닫힌 값이 아니라) 읽는다(로그인이 끝난 질문 되돌리기)
+  const inputRef = useRef(inputMessage);
+  inputRef.current = inputMessage;
   const questionChars = questionLength(inputMessage);
   const questionTooLong = questionChars > QUESTION_MAX_CHARS;
 
@@ -580,6 +599,8 @@ export default function ChatInterface({
     if (preparingImages || fileAttach.busy) return;
     // 질문 길이 상한(2026-11-30) — 서버도 거절하지만, 보내기 전에 막아 입력창의 글을 그대로 둔다
     if (questionTooLong) return;
+    // 쓸 수 없는 비서의 대화(2026-12-01) — 보내면 404·403으로 거절된다
+    if (agentBlocked) return;
 
     // 화면 검사는 편의일 뿐이고 서버가 다시 본다. 다만 여기서 걸러야
     // 사용자가 보낸 뒤에야 거절당하는 일이 없다.
@@ -746,6 +767,18 @@ export default function ChatInterface({
         }
         // 스트림이 시작되기 전에 거절됐다 - 올려 둔 파일은 서버에 안 묶인 채 있으니 칩을 돌려 다시 보낼 수 있게 한다
         fileAttach.restore(sentChips);
+        // 로그인이 끝났다(2026-12-01, `session-ended.ts`) — 보낸 질문을 입력창에 되돌려(이 탭에 남는다) 다시 로그인한 뒤 보내게
+        if (res.status === 401) {
+          const restore = questionToRestore(inputRef.current, req.message);
+          if (restore !== null) setInputMessage(restore);
+          failedRequestRef.current = null;
+          setMessages(prev => [...prev, {
+            id: assistantId, role: 'assistant', content: '',
+            error: sessionEndedText(result?.error?.message, restore !== null),
+            sessionEnded: true,
+          }]);
+          return;
+        }
         const retryable = keepFailed({ phase: 'rejected', status: res.status });
         setMessages(prev => [...prev, {
           id: assistantId, role: 'assistant', content: '',
@@ -852,6 +885,9 @@ export default function ChatInterface({
               if (!bubbleShown) { streamed = STOPPED_EMPTY_TEXT; showBubble(); }
               patchAssistant({ stopped: true });
             }
+            // 앞 대화를 덜어 내고 답했다(2026-12-01)
+            const dropped = readHistoryDropped(payload.history_dropped);
+            if (bubbleShown && dropped) patchAssistant({ historyDropped: dropped });
             // 숫자 확인은 저장 뒤에 정해져 done에만 실린다. 대조할 답이 없으면 말풍선도 없다
             const unverified: unknown = payload.number_check?.unverified;
             // 저장된 답변 id — 이 답변을 바로 평가할 수 있다(저장에 실패했으면 오지 않는다)
@@ -1119,6 +1155,7 @@ export default function ChatInterface({
               docTags={msg.docTags}
               basisDate={msg.basisDate}
               stopped={msg.stopped}
+              historyDropped={msg.historyDropped}
               badge={msg.appDraft ? APP_DRAFT_BADGE : undefined}
               refusal={msg.refusal}
               refusalDisabled={isLoading}
@@ -1129,17 +1166,22 @@ export default function ChatInterface({
               error={msg.error}
             />
             {askedAt && <p className="-mt-4 mb-4 pr-12 text-right text-[11px] text-slate-400">{askedAt}</p>}
+            {msg.role === 'assistant' && msg.sessionEnded && index === messages.length - 1 && (
+              <div className="-mt-2 mb-4 pl-10">
+                <a href="/login" className="inline-block whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 hover:border-ws-accent hover:text-ws-accent-text">{LOGIN_AGAIN_LABEL}</a>
+              </div>
+            )}
             {msg.role === 'assistant' && msg.retryable && msg.error && index === messages.length - 1 && (
               <div className="-mt-2 mb-4 pl-10">
-                <button type="button" disabled={isLoading} onClick={() => void retryFailed(msg.id)} className="whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 hover:border-ws-accent hover:text-ws-accent-text disabled:opacity-40">{RETRY_TURN_LABEL}</button>
+                <button type="button" disabled={isLoading || agentBlocked} onClick={() => void retryFailed(msg.id)} className="whitespace-nowrap rounded-full border border-slate-300 bg-white px-3 py-1 text-xs text-slate-700 hover:border-ws-accent hover:text-ws-accent-text disabled:opacity-40">{RETRY_TURN_LABEL}</button>
               </div>
             )}
             {msg.role === 'assistant' && msg.savedId && msg.content && !msg.error && !msg.refusal && <AnswerFeedback messageId={msg.savedId} initial={msg.feedback ?? null} />}
             {/* 마지막 답변 다시 받기·질문 고쳐 묻기(2026-11-28) — 앱 실행 결과는 앱 화면에서 다시 실행 */}
             {conversationId && index === messages.length - 1 && index > 0 && msg.role === 'assistant' && msg.savedId && !msg.refusal && !msg.appSteps && !msg.appDraft && messages[index - 1].role === 'user' && !messages[index - 1].appInputs && (
               <div className="ml-10 mt-1 flex flex-wrap items-center gap-3 text-xs">
-                <button type="button" disabled={isLoading || redoBusy || !canRegenerate(messages[index - 1])} title={canRegenerate(messages[index - 1]) ? '이 답을 지우고 같은 질문으로 다시 받습니다' : '사진은 저장하지 않아 다시 받을 수 없습니다 — 질문 고쳐 묻기로 사진을 다시 붙여 주세요'} onClick={() => void redoLastTurn('again')} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">↻ 답변 다시 받기</button>
-                <button type="button" disabled={isLoading || redoBusy} title="이 질문과 답을 지우고 질문을 입력창에 되돌립니다" onClick={() => void redoLastTurn('edit')} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">✎ 질문 고쳐 묻기</button>
+                <button type="button" disabled={isLoading || redoBusy || agentBlocked || !canRegenerate(messages[index - 1])} title={canRegenerate(messages[index - 1]) ? '이 답을 지우고 같은 질문으로 다시 받습니다' : '사진은 저장하지 않아 다시 받을 수 없습니다 — 질문 고쳐 묻기로 사진을 다시 붙여 주세요'} onClick={() => void redoLastTurn('again')} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">↻ 답변 다시 받기</button>
+                <button type="button" disabled={isLoading || redoBusy || agentBlocked} title="이 질문과 답을 지우고 질문을 입력창에 되돌립니다" onClick={() => void redoLastTurn('edit')} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">✎ 질문 고쳐 묻기</button>
                 {redoBusy && <span role="status" className="text-slate-400">지우는 중…</span>}
                 {redoError && <span role="alert" className="text-red-600">{redoError}</span>}
               </div>
@@ -1245,6 +1287,12 @@ export default function ChatInterface({
         {canAttachFiles && conversationId && (
           <ConversationAttachments conversationId={conversationId} refreshKey={attachmentsRefresh} />
         )}
+        {agentBlocked && (
+          <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <span className="flex-1">{AGENT_UNUSABLE_NOTE}</span>
+            <button type="button" onClick={onChangeAgent} className="whitespace-nowrap rounded-full border border-amber-300 bg-white px-3 py-0.5 text-amber-900 hover:bg-amber-100">다른 비서 고르기</button>
+          </div>
+        )}
         {canFilterDocs && <DocTagFilter key={selectedAgent.id} agentId={selectedAgent.id} value={docTags} onChange={setDocTags} disabled={isLoading} />}
         {canFilterDocs && (
           <label className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
@@ -1334,7 +1382,8 @@ export default function ChatInterface({
             </button>
           )}
           {canAttachFiles && <ReusableFilePicker disabled={isLoading} onPick={fileAttach.addReused} />}
-          <SavedPromptPicker disabled={isLoading} current={inputMessage} onPick={(body) => { setInputMessage((cur) => insertPrompt(cur, body)); textareaRef.current?.focus(); }} />
+          <SavedPromptPicker disabled={false} current={inputMessage} onPick={(body) => { setInputMessage((cur) => insertPrompt(cur, body)); textareaRef.current?.focus(); }} />
+          {!selectedAgent.app_definition && <ChatInstructionsButton />}
           <textarea
             ref={textareaRef}
             value={inputMessage}
@@ -1347,8 +1396,9 @@ export default function ChatInterface({
               e.preventDefault();
               attachFromOutside(files);
             }}
-            placeholder={`${selectedAgent.name}에게 질문하세요...`}
-            disabled={isLoading}
+            // 답을 받는 동안에도 다음 질문을 적어 둔다(2026-12-01) — 보내기만 막는다(단추·Enter 모두 `isLoading`에서 멈춤)
+            placeholder={agentBlocked ? AGENT_UNUSABLE_PLACEHOLDER : isLoading ? ANSWER_WAIT_PLACEHOLDER : `${selectedAgent.name}에게 질문하세요...`}
+            disabled={agentBlocked}
             rows={1}
             className="flex-1 bg-transparent text-sm text-slate-900 placeholder-slate-400 resize-none focus:outline-none leading-relaxed"
             style={{ minHeight: '24px', maxHeight: '140px' }}
@@ -1360,7 +1410,8 @@ export default function ChatInterface({
               isLoading ||
               preparingImages ||
               fileAttach.busy ||
-              questionTooLong
+              questionTooLong ||
+              agentBlocked
             }
             className="flex-shrink-0 w-9 h-9 rounded-xl bg-ws-accent hover:bg-ws-accent-hover disabled:bg-slate-200 disabled:cursor-not-allowed text-white flex items-center justify-center transition-colors"
           >

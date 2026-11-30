@@ -76,7 +76,7 @@ vi.mock('@/lib/model-policy', () => ({
   getAllowedModelIds: async () => ['claude-sonnet-4-6'],
   resolveModel: () => ({ modelId: 'claude-sonnet-4-6', substituted: false }),
 }));
-vi.mock('@/lib/assistant/history', () => ({ loadHistory: async () => [] }));
+vi.mock('@/lib/assistant/history', () => ({ loadHistory: async () => [], loadHistoryInfo: async () => ({ messages: [], dropped: 0 }), HistoryReadError: class extends Error {} }));
 vi.mock('@/lib/attachments/store', () => ({
   checkAttachable: vi.fn(async (_u: string, _ids: string[], conv: string | null) => {
     calls.push(`check:${conv}`);
