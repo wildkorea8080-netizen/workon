@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-01(아침 3): 기록 쓰기는 기다린다 — 마이그레이션 없음
+
+- 코드 배포 `dpl_CRvr2pFzheUaN99E8zErLe98o525`(커밋 `48a1c95` + 문서 `e007a4f`, 2026-12-01 07:45 KST, `main` fast-forward — 앞 기록 `0bf7304`·`9f9fe22`·`d69c55d`도 함께). 가지 Preview(`workon-d3enbi4i0`) Ready 뒤 `main`. 적용할 마이그레이션 없음·운영 스키마 어긋남 없음. 전체 시험 5,828개 통과.
+- 계기: 운영 최근 7일 오류 기록에서 07:30 KST '감사 기록을 남기지 못했습니다'(`access_logs`·`login_failed`·오류 코드 '') — 슈퍼관리자 로그인 라우트가 `logAccess`를 기다리지 않아 응답 뒤 함수가 멈추며 쓰기가 끊겼다. 같은 꼴 일곱 곳을 고치고 `src` 전체를 훑는 시험을 더했다.
+- 확인: 로그인 없이 `/api/chat` 401, 깨진 몸의 슈퍼관리자 로그인 400, `/login` 200. 실행기 heartbeat 07:45 KST·pg_net 모두 200, 배포 뒤 새 critical/error 없음(남은 한 줄은 배포 전 07:30의 그 기록).
+- **해 보지 않은 것**: 운영에서 일부러 틀린 비밀번호로 로그인해 실패 기록이 남는지는 해 보지 않음(비밀번호를 넣지 않는다 — 다음 실제 실패 때 `access_logs`로 확인).
+- 되돌릴 때는 직전 `dpl_3jKm8XVbkqyyYCfiFjZjjFy6wd4b`(7605d2a).
+
 ## 2026-12-01(아침 2): 앱 실행 결과를 마크다운으로 — 마이그레이션 없음
 
 - 코드 배포 `dpl_3jKm8XVbkqyyYCfiFjZjjFy6wd4b`(커밋 `0ed7335` + 문서 `7605d2a`, 2026-12-01 07:05 KST, `main` fast-forward — 앞 기록 `5c5c396`·`01818b3`도 함께). 가지 Preview(`workon-4z0y2kyec`) Ready 뒤 `main`. 적용할 마이그레이션 없음·운영 스키마 어긋남 없음. 전체 시험 5,825개 통과.
