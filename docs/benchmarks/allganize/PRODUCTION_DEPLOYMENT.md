@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-01(아침): 답 바로 다듬기 — 마이그레이션 없음
+
+- 코드 배포 `dpl_5kQhwqDwsaxZsPD4M87S6wKSPF59`(커밋 `2428315` + 문서 `a8aec83`, 2026-12-01 06:12 KST, `main` fast-forward — 앞 배포 기록 `104ed2c`도 함께). 가지 Preview(`workon-r2oz12wva`) Ready 뒤 `main`. 적용할 마이그레이션 없음·운영 스키마 어긋남 없음. 전체 시험 5,823개 통과.
+- 담은 것: 마지막 답 아래 '다듬기' 단추 넷(더 짧게·개조식으로·음슴체로·표로) — 이어지는 질문을 보낸다.
+- 확인: 로그인 없이 `/api/chat` 401, `/login` 200. 실행기 heartbeat 06:10 KST·pg_net 최근 30분 모두 200, 최근 60분 critical/error 없음. 앱 안 브라우저(관리자 세션, 읽기만): 대화 하나를 열어 '다시 받기' 줄에 단추 넷 보임, 콘솔 오류 없음.
+- **해 보지 않은 것**: 단추를 눌러 실제로 보내 보지 않음(대화 저장·모델 비용).
+- 되돌릴 때는 직전 `dpl_7bdF6HAKvJgVcTfBUAA7G4NSHbc8`(2fc23a2).
+
 ## 2026-12-01(새벽): 대화 화면 다듬기 일곱 — 마이그레이션 0140 운영 적용
 
 - 0140 운영 적용(코드보다 먼저, 사용자 "운영반영" — `user_chat_instructions` 표·RLS 켬·anon 권한 없음 확인, 운영 스키마 어긋남 없음: 표·뷰 72·칸 909·함수 37).
