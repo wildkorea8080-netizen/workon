@@ -165,12 +165,20 @@ export function presetSettingsPatch(preset: AgentPreset, existingCapabilities: u
  * 조회 단계를 쓰는 앱(`connectors`)만 그 커넥터를 공공 데이터 능력으로 켠다(조회 결과가 바뀔 수 있어 이어 실행 대상은 아니다)
  */
 export function presetCapabilities(preset: AgentPreset): CapabilitySettings {
-  if (preset.appDefinition) return preset.connectors?.length ? { public_data: { connectors: preset.connectors } } : {};
+  if (preset.appDefinition) {
+    return {
+      ...(preset.connectors?.length ? { public_data: { connectors: preset.connectors } } : {}),
+      // 파일을 받는 앱은 파일 받아 읽기가 켜져야 실행된다(2026-12-04 — 앱 빌더와 같은 규칙, 없으면 모든 실행이 400)
+      ...(preset.appDefinition.attachments ? { file_read: {} } : {}),
+    };
+  }
   return {
     image: {},
     ...(preset.connectors?.length ? { public_data: { connectors: preset.connectors } } : {}),
     // 문서 근거 비서(2026-11-27) — 기관이 올린 문서로 답한다
     ...(preset.docSearch ? { doc_search: {} } : {}),
+    // 파일·표를 다루는 비서(2026-12-04) — 대화에 붙인 파일 읽기·표 합치기
+    ...(preset.files ? { file_read: {}, table_merge: {} } : {}),
   };
 }
 
@@ -185,6 +193,7 @@ export function mergePresetCapabilities(existing: unknown, preset: AgentPreset):
       : {};
   if (preset.appDefinition) {
     if (preset.connectors?.length) base.public_data = { connectors: preset.connectors };
+    if (preset.appDefinition.attachments) base.file_read = {};
     return base as CapabilitySettings;
   }
   base.image = {};
@@ -192,6 +201,8 @@ export function mergePresetCapabilities(existing: unknown, preset: AgentPreset):
   else delete base.public_data;
   // 문서 찾기는 켜기만 한다(관리자가 문서를 붙여 켠 것을 끄지 않게)
   if (preset.docSearch) base.doc_search = {};
+  // 파일 받아 읽기·표 합치기도 켜기만 한다
+  if (preset.files) { base.file_read = {}; base.table_merge = {}; }
   return base as CapabilitySettings;
 }
 

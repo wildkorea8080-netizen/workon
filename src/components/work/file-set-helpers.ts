@@ -8,3 +8,11 @@
 export function inputsFor<T extends { key: string; type: string }>(inputs: T[], currentizes: boolean): T[] {
   return currentizes ? inputs : inputs.filter((i) => !(i.type === 'file-set' && i.key === 'prior'));
 }
+
+/**
+ * 작업실 '올릴 자료'가 처음 고를 칸(2026-12-04) — 첫 필수 파일 입력, 없으면 첫 파일 입력. 맨 앞이 선택 칸('작년 파일')인
+ * 업무(보고서)에서 직원이 칸을 바꾸지 않고 근거 자료를 올리면 작년 파일로 들어가 작업이 '입력 필요'에 머물렀다
+ */
+export function defaultFileSetKey<T extends { key: string; required?: boolean }>(fileSets: T[]): string {
+  return (fileSets.find((i) => i.required) ?? fileSets[0])?.key ?? '';
+}

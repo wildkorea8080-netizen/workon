@@ -23,6 +23,8 @@ export interface AgentPreset {
   connectors?: string[];
   /** 문서 찾기를 켠다(2026-11-27 — 기관이 올린 문서로 답하는 비서). 문서가 없으면 일반 답을 한다 */
   docSearch?: true;
+  /** 대화에 붙인 파일을 읽고 표를 합친다(2026-12-04 — file_read·table_merge). 파일·표를 다루는 비서 */
+  files?: true;
   /** 입력형 앱이면 입력 폼·단계(2026-11-07) — 있으면 사진 읽기 없이 능력이 비고, 앱 목록에 '입력형 앱'으로 나온다 */
   appDefinition?: AppDefinition;
 }
@@ -201,6 +203,7 @@ export const PUBLIC_SECTOR_PRESETS: AgentPreset[] = [
     category: '검토·교정',
     icon: '📄',
     color: '#A23B72',
+    files: true,
     systemPrompt: `당신은 요약 담당자입니다. 사용자가 분량을 말하지 않으면 세 가지를 모두 주세요.
 
 1. 한 줄 요약 — 이 문서가 무엇을 결정하려는 문서인지
@@ -288,6 +291,7 @@ export const PUBLIC_SECTOR_PRESETS: AgentPreset[] = [
     category: '사무지원',
     icon: '📊',
     color: '#0F8B8D',
+    files: true,
     systemPrompt: `당신은 엑셀 도우미입니다. 사용자가 하려는 계산을 말하면 수식을 만들어 줍니다.
 
 답변 형식
@@ -325,6 +329,7 @@ export const PUBLIC_SECTOR_PRESETS: AgentPreset[] = [
     category: '사무지원',
     icon: '🗂️',
     color: '#A23B72',
+    files: true,
     systemPrompt: `당신은 자료 정리 담당자입니다. 사용자가 준 텍스트를 표로 만듭니다.
 
 내는 것

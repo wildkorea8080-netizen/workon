@@ -20,7 +20,7 @@ import ItemsView from './ItemsView';
 import SettlementView from './SettlementView';
 import QaView from './QaView';
 import { satisfiesFileSet, uploadPurposeOf } from '@/lib/work/file-sets';
-import { inputsFor } from './file-set-helpers';
+import { defaultFileSetKey, inputsFor } from './file-set-helpers';
 import { MAX_PRIOR_BYTES } from '@/lib/work/workflows/currentize/limits';
 import FormFields, { cleanForm, type FormState } from './FormFields';
 import CollectionView from './CollectionView';
@@ -738,7 +738,8 @@ function SourceList({ detail, taskId, onChanged }: { detail: TaskDetailDto; task
   const inputRef = useRef<HTMLInputElement>(null);
   // 현행화하지 않는 업무는 '작년 파일'을 고를 수 없다(올려도 실행기가 읽지 않는다)
   const fileSets = inputsFor(detail.workflow.inputs, detail.workflow.currentizes).filter((i) => i.type === 'file-set');
-  const [setKey, setSetKey] = useState(fileSets[0]?.key ?? '');
+  // 처음 고른 칸은 필수 파일 입력(2026-12-04) — 맨 앞의 선택 칸('작년 파일')이 고른 채로 있어 근거 자료를 작년 파일로 올리게 됐다
+  const [setKey, setSetKey] = useState(defaultFileSetKey(fileSets));
   const purpose = uploadPurposeOf(setKey);
   const [picking, setPicking] = useState<{ id: string; label: string }[] | null>(null);
   const [legacy, setLegacy] = useState<{ kind: 'generated' | 'attachment'; id: string; label: string }[] | null>(null);

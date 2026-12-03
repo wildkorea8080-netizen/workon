@@ -45,7 +45,7 @@ describe('기본 입력형 앱 정의', () => {
 
 describe('설치 행', () => {
   it('입력형 앱은 능력이 비어 이어 실행 대상이 된다(사진 읽기를 켜지 않음)', () => {
-    for (const preset of PUBLIC_SECTOR_FORM_PRESETS.filter((p) => !p.connectors)) {
+    for (const preset of PUBLIC_SECTOR_FORM_PRESETS.filter((p) => !p.connectors && !p.appDefinition?.attachments)) {
       expect(presetCapabilities(preset)).toEqual({});
       expect(isInputOnlyRun(Object.keys(presetCapabilities(preset)), 0)).toBe(true);
     }
