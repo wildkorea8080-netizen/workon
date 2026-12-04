@@ -169,6 +169,13 @@ export const TOOL_LIMIT_NOTICE =
 export const ANSWER_AFTER_TOOLS_NOTICE =
   '지금까지 도구로 확보한 자료로 처음 질문에 대한 답변을 작성해 주세요. 더 조회하겠다는 예고 없이 답변만 써 주세요.';
 
+/** 도구를 돈 뒤 이어지는 글 앞에 넣을 줄바꿈 — 앞 글이 없거나 이미 줄바꿈으로 끝나면 없음, 한 줄바꿈이면 하나 더(문단) */
+export function toolTextSeparator(before: string): string {
+  if (!before.trim()) return '';
+  if (/\n\s*\n\s*$/.test(before)) return '';
+  return /\n\s*$/.test(before) ? '\n' : '\n\n';
+}
+
 export const TRUNCATED_TOOL_NOTICE =
   '작성할 내용이 길어 한 번에 파일로 만들지 못했습니다. 항목 분량을 줄이거나 나눠서 만들어 달라고 말씀해 주세요. ' +
   '대화에 쓴 초안이 있으면 그 글을 복사해 쓸 수 있습니다.';
@@ -213,6 +220,18 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
   let continues = 0;
   let stopped = false;
   const signal = args.stopSignal ? { signal: args.stopSignal } : {};
+  // 도구를 돈 뒤 이어지는 글 앞에 문단을 띄운다(2026-12-04) — 도구 앞 글('…만들겠습니다!')과 뒤 글('완료되었습니다!')이
+  // 붙어 한 문장처럼 보이고 그대로 저장·복사·내보내기에 갔다. 끊긴 답 이어 쓰기·서버 도구 멈춤은 이어 붙이는 것이라 띄우지 않는다
+  let breakBeforeText = false;
+  const emitText = (piece: string) => {
+    if (breakBeforeText) {
+      breakBeforeText = false;
+      const sep = toolTextSeparator(text);
+      if (sep) { text += sep; send({ event: 'delta', data: { text: sep } }); }
+    }
+    text += piece;
+    send({ event: 'delta', data: { text: piece } });
+  };
 
   /**
    * 도구 없이 답만 받는 마지막 호출. 요청은 시스템 지시만이 아니라 **도구 결과 뒤 사용자 메시지**로도 보낸다 —
@@ -235,8 +254,7 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
     })) {
       if (event.type === 'text') {
         answer += event.text;
-        text += event.text;
-        send({ event: 'delta', data: { text: event.text } });
+        emitText(event.text);
       } else if (event.type === 'citation') {
         noteCitation(event.source);
       } else if (event.type === 'done') {
@@ -269,8 +287,7 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
     })) {
       if (event.type === 'text') {
         roundText += event.text;
-        text += event.text;
-        send({ event: 'delta', data: { text: event.text } });
+        emitText(event.text);
       } else if (event.type === 'tool_use') {
         calls.push({ id: event.id, name: event.name, input: event.input });
       } else if (event.type === 'server_tool_use') {
@@ -376,6 +393,7 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
     if (stopped) break;
     messages.push({ role: 'user', content: resultBlocks });
     toolsRan = true;
+    breakBeforeText = true;
 
     if (round === args.maxRounds - 1) {
       // 상한에 걸렸다. 그냥 끝내면 방금 받은 도구 결과를 모델에 돌려주지 못해

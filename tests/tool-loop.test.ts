@@ -149,7 +149,7 @@ describe('도구 루프', () => {
     const last = adapter.requests.at(-1)!;
     expect(last.toolChoice).toBe('none');
     expect(last.messages.at(-1)).toEqual({ role: 'user', content: ANSWER_AFTER_TOOLS_NOTICE });
-    expect(result.text).toBe('찾아보겠습니다.답입니다');
+    expect(result.text).toBe('찾아보겠습니다.\n\n답입니다'); // 도구 앞뒤 글은 문단을 띄운다(2026-12-04, batch-0383)
     expect(result.usage.input_tokens).toBe(30);
   });
 
