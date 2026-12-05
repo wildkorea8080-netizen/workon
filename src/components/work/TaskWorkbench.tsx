@@ -25,6 +25,7 @@ import { MAX_PRIOR_BYTES } from '@/lib/work/workflows/currentize/limits';
 import FormFields, { cleanForm, type FormState } from './FormFields';
 import CollectionView from './CollectionView';
 import CurrentizeView from './CurrentizeView';
+import TaskMembers from './TaskMembers';
 import type { ArtifactDto, FieldDto, RegulationEvidenceDto, RegulationsDto, RunDto, TaskDetailDto } from './types';
 
 /**
@@ -43,6 +44,10 @@ const ORIGIN_LABEL: Record<FieldDto['origin'], string> = { empty: '빈 칸', for
 export default function TaskWorkbench({ taskId }: { taskId: string }) {
   // '검토 완료' 처리 중에 다시 누르지 못하게(2026-11-23 — 두 번째가 '이미 완료'로 거절돼 성공 뒤 실패 글이 떴다). 아래 이른 return보다 앞에 둔다(갈고리 규칙)
   const approveFlight = useInFlight();
+  // 작업 지우기 — 확인 창(confirm)이 막힌 브라우저가 있어 두 번 눌러 확인한다(직원 초대 취소와 같은 길)
+  const deleteFlight = useInFlight();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -137,6 +142,17 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
     await refresh();
   }
 
+  const removeTask = () => void deleteFlight.run('delete', removeTaskNow);
+  async function removeTaskNow() {
+    if (!confirmDelete) return setConfirmDelete(true);
+    const r = await api(`/api/work/tasks/${taskId}`, { method: 'DELETE' });
+    if (!r.ok) {
+      setConfirmDelete(false);
+      return setError(r.error.message);
+    }
+    window.location.assign('/tasks');
+  }
+
   // 현행화 '대조' 보기 — 변경 하나에 올해 글, 또는 확인 필요를 '확인함'으로. 기준 판과 함께 보내 다른 화면이 먼저 고쳤으면 덮어쓰지 않는다(409)
   async function editChange(changeId: string, input: { after: string } | { acknowledge: true }) {
     if (!version) return;
@@ -183,7 +199,37 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
         <Link href={`/tasks/${taskId}/history`} className="text-[14px] text-[#003087] hover:underline">
           변경 기록
         </Link>
+        <button onClick={() => setShowMembers((v) => !v)} aria-expanded={showMembers} className="whitespace-nowrap text-[14px] text-[#003087] hover:underline">
+          함께 작업{task.isOwner ? '' : ` · 내 역할: ${task.role === 'editor' ? '함께 고치기' : task.role === 'reviewer' ? '검토' : '보기만'}`}
+        </button>
+        {task.isOwner && (
+          <span className="flex items-center gap-2">
+            <button
+              onClick={removeTask}
+              disabled={busy || deleteFlight.running !== null}
+              title={busy ? 'AI가 처리하는 중에는 지울 수 없습니다' : undefined}
+              className="whitespace-nowrap rounded-[10px] border border-red-300 px-3 py-2 text-[14px] font-semibold text-red-700 hover:bg-red-50 disabled:border-slate-200 disabled:text-slate-400"
+            >
+              {deleteFlight.running ? '지우는 중…' : confirmDelete ? '한 번 더 누르면 지웁니다' : '작업 지우기'}
+            </button>
+            {confirmDelete && !deleteFlight.running && (
+              <button onClick={() => setConfirmDelete(false)} className="whitespace-nowrap text-[14px] text-slate-500 hover:underline">
+                그만두기
+              </button>
+            )}
+          </span>
+        )}
       </div>
+      {showMembers && (
+        <div className="border-b border-[#DCE3EC] bg-white px-4 py-3 md:px-6">
+          <TaskMembers taskId={taskId} />
+        </div>
+      )}
+      {confirmDelete && (
+        <p role="alert" className="border-b border-red-200 bg-red-50 px-4 py-2 text-[14px] text-red-800 md:px-6">
+          이 작업의 모든 판·올린 자료·만든 파일이 지워지고 되돌릴 수 없습니다. 함께 작업하는 사람도 더 볼 수 없습니다.
+        </p>
+      )}
 
       <div className="px-4 pt-3 md:px-6 space-y-2">
         <ErrorNote message={error} />

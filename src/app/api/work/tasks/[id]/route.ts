@@ -30,3 +30,15 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     return ok(await svc.getTaskDetail(ctx, actor, params.id));
   });
 }
+
+/** 작업 지우기 — 만든 사람만, 처리 중이 아닐 때만(되돌릴 수 없음) */
+export async function DELETE(_request: NextRequest, { params }: { params: { id: string } }) {
+  return handleWork(async () => {
+    const session = await getServerAuthSession();
+    if (!session?.user?.id) return UNAUTHORIZED();
+    const ctx = defaultWorkContext();
+    const actor = await getWorkActor(session, ctx);
+    if (!actor) return NO_ACTOR();
+    return ok(await svc.deleteTask(ctx, actor, params.id));
+  });
+}

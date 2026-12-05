@@ -1,7 +1,7 @@
 // src/lib/work/store/pg.ts
 import type { Pool, PoolClient } from 'pg';
 import { mapDbError } from './errors';
-import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow } from './types';
+import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow, WorkUserLabel } from './types';
 import type {
   WorkArtifactRow,
   WorkDocumentVersionRow,
@@ -97,6 +97,27 @@ export function createPgWorkStore(db: Pool): WorkStore {
       );
       await db.query(`UPDATE work_tasks SET visibility = 'explicit_members' WHERE id = $1 AND organization_id = $2`, [taskId, organizationId]);
     },
+    async removeMember(taskId, organizationId, userId) {
+      const { rowCount } = await db.query('DELETE FROM work_task_members WHERE task_id = $1 AND organization_id = $2 AND user_id = $3', [taskId, organizationId, userId]);
+      return (rowCount ?? 0) > 0;
+    },
+    async findOrgUserByEmail(email, organizationId) {
+      return one<WorkUserLabel>(
+        db,
+        `SELECT u.id, u.email, u.full_name FROM users u JOIN departments d ON d.id = u.department_id
+          WHERE lower(u.email) = $1 AND d.organization_id = $2 AND u.is_active IS NOT FALSE AND u.deleted_at IS NULL AND u.is_super_admin IS NOT TRUE
+          LIMIT 1`,
+        [email, organizationId],
+      );
+    },
+    async getUserLabels(userIds, organizationId) {
+      if (userIds.length === 0) return [];
+      const { rows } = await db.query(
+        `SELECT u.id, u.email, u.full_name FROM users u JOIN departments d ON d.id = u.department_id WHERE u.id = ANY($1::uuid[]) AND d.organization_id = $2`,
+        [userIds, organizationId],
+      );
+      return rows as WorkUserLabel[];
+    },
     async listTasks(q) {
       const params: unknown[] = [q.organizationId, q.userId];
       let where = `t.organization_id = $1 AND (t.owner_id = $2 OR EXISTS (SELECT 1 FROM work_task_members m WHERE m.task_id = t.id AND m.user_id = $2))`;
@@ -124,6 +145,14 @@ export function createPgWorkStore(db: Pool): WorkStore {
           WHERE id = $1 AND organization_id = $2 AND revision = $3 RETURNING *`,
         [id, organizationId, expectedRevision, ...s.values]
       );
+    },
+    async deleteTaskIfIdle(id, organizationId) {
+      const { rowCount } = await db.query(
+        `DELETE FROM work_tasks t WHERE t.id = $1 AND t.organization_id = $2 AND t.status <> 'processing'
+           AND NOT EXISTS (SELECT 1 FROM work_runs r WHERE r.task_id = t.id AND r.status IN ('queued','running'))`,
+        [id, organizationId],
+      );
+      return (rowCount ?? 0) > 0;
     },
     async setTaskStatus(id, organizationId, status, extra = {}) {
       const s = setClause({ ...extra, status } as Record<string, unknown>, TASK_PATCH, 3);

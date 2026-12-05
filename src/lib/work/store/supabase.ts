@@ -73,6 +73,40 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
       if (error) fail(error);
       await db.from('work_tasks').update({ visibility: 'explicit_members' }).eq('id', taskId).eq('organization_id', organizationId);
     },
+    async removeMember(taskId, organizationId, userId) {
+      const { data, error } = await db
+        .from('work_task_members')
+        .delete()
+        .eq('task_id', taskId)
+        .eq('organization_id', organizationId)
+        .eq('user_id', userId)
+        .select('user_id');
+      if (error) fail(error);
+      return (data ?? []).length > 0;
+    },
+    async findOrgUserByEmail(email, organizationId) {
+      // 이메일은 소문자로 저장된다(가입·등록이 다듬음) — ilike는 '_'를 아무 글자로 봐 다른 사람이 맞을 수 있어 같음으로 본다
+      const { data, error } = await db
+        .from('users')
+        .select('id, email, full_name, is_active, deleted_at, is_super_admin, departments!inner(organization_id)')
+        .eq('email', email)
+        .eq('departments.organization_id', organizationId)
+        .limit(1);
+      if (error) fail(error);
+      const u = (data ?? [])[0] as { id: string; email: string; full_name: string | null; is_active: boolean | null; deleted_at: string | null; is_super_admin: boolean | null } | undefined;
+      if (!u || u.is_active === false || u.deleted_at || u.is_super_admin) return null;
+      return { id: u.id, email: u.email, full_name: u.full_name };
+    },
+    async getUserLabels(userIds, organizationId) {
+      if (userIds.length === 0) return [];
+      const { data, error } = await db
+        .from('users')
+        .select('id, email, full_name, departments!inner(organization_id)')
+        .in('id', userIds)
+        .eq('departments.organization_id', organizationId);
+      if (error) fail(error);
+      return ((data ?? []) as { id: string; email: string; full_name: string | null }[]).map((u) => ({ id: u.id, email: u.email, full_name: u.full_name }));
+    },
     async listTasks(q) {
       const { data: mem, error: memError } = await db
         .from('work_task_members')
@@ -102,6 +136,26 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
         .maybeSingle();
       if (error) fail(error);
       return (data as WorkTaskRow) ?? null;
+    },
+    async deleteTaskIfIdle(id, organizationId) {
+      // PostgREST로는 한 문장에 '도는 실행 없음'을 못 걸어, 먼저 보고 처리 중이 아닌 행만 지운다(작업자가 실행을 집으면 상태가 processing)
+      const { count, error: runError } = await db
+        .from('work_runs')
+        .select('id', { count: 'exact', head: true })
+        .eq('task_id', id)
+        .eq('organization_id', organizationId)
+        .in('status', ['queued', 'running']);
+      if (runError) fail(runError);
+      if ((count ?? 0) > 0) return false;
+      const { data, error } = await db
+        .from('work_tasks')
+        .delete()
+        .eq('id', id)
+        .eq('organization_id', organizationId)
+        .neq('status', 'processing')
+        .select('id');
+      if (error) fail(error);
+      return (data ?? []).length > 0;
     },
     async setTaskStatus(id, organizationId, status, extra = {}) {
       const { error } = await db

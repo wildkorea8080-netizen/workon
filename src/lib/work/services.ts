@@ -19,7 +19,7 @@ import type { SettlementResult } from './workflows/settlement/reconcile';
 import type { QaResult } from './workflows/qa/verify';
 import { artifactDto } from './artifacts';
 import { sourceDto, copyArtifactToSource, copyBytesToSource } from './sources';
-import { WorkError, type WorkActor, type WorkTaskRow, type WorkRunRow, type DocumentField } from './types';
+import { WorkError, type WorkActor, type MemberRole, type WorkTaskRow, type WorkRunRow, type DocumentField } from './types';
 import type { TemplateVersionRow } from './store/types';
 
 /**
@@ -728,6 +728,94 @@ export async function cancelRun(ctx: WorkContext, actor: WorkActor, taskId: stri
   }
   // 취소 '요청 접수'와 '실제 취소 완료'를 구분해 돌려준다
   return { run: runDto(updated ?? run), canceled: updated?.status === 'canceled', requested: Boolean(updated) };
+}
+
+/**
+ * 함께 작업하는 사람(2026-12-05) — 구성원 역할·권한 판정(access.ts)은 처음부터 있었지만 사람을 더하는 길이 없어,
+ * 주무관이 만든 초안을 팀장이 열어 검토할 수 없었다. 주인만 더하고 빼며(보관된 작업은 못 바꿈), 같은 기관의 쓸 수 있는 직원만.
+ * 보기는 작업을 읽을 수 있는 사람 모두(누가 이 작업을 보는지 알 수 있게).
+ */
+export const MAX_TASK_MEMBERS = 20;
+const MEMBER_ROLES: readonly MemberRole[] = ['viewer', 'editor', 'reviewer'];
+
+async function memberViews(ctx: WorkContext, task: WorkTaskRow) {
+  const members = await ctx.store.getMembers(task.id);
+  const labels = new Map((await ctx.store.getUserLabels([task.owner_id, ...members.map((m) => m.user_id)], task.organization_id)).map((u) => [u.id, u]));
+  const view = (id: string, role: 'owner' | MemberRole) => ({ userId: id, name: labels.get(id)?.full_name ?? null, email: labels.get(id)?.email ?? null, role });
+  return [view(task.owner_id, 'owner'), ...members.map((m) => view(m.user_id, m.role))];
+}
+
+export async function listTaskMembers(ctx: WorkContext, actor: WorkActor, taskId: string) {
+  const { task, access } = await loadTask(ctx, actor, taskId);
+  return { members: await memberViews(ctx, task), canManage: access.manageMembers };
+}
+
+export async function setTaskMember(ctx: WorkContext, actor: WorkActor, taskId: string, input: { email: unknown; role: unknown }) {
+  const { task, access } = await loadTask(ctx, actor, taskId);
+  if (!access.manageMembers) throw new WorkError('FORBIDDEN', '함께 작업할 사람은 작업을 만든 사람만 정할 수 있습니다.', 403);
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new WorkError('INVALID_INPUT', '이메일을 바르게 적어 주세요.');
+  if (!MEMBER_ROLES.includes(input.role as MemberRole)) throw new WorkError('INVALID_INPUT', '역할을 골라 주세요(보기만·함께 고치기·검토).');
+  const role = input.role as MemberRole;
+  const user = await ctx.store.findOrgUserByEmail(email, task.organization_id);
+  if (!user) throw new WorkError('INVALID_INPUT', '이 기관에서 쓰고 있는 직원의 이메일이 아닙니다.');
+  if (user.id === task.owner_id) throw new WorkError('INVALID_INPUT', '작업을 만든 사람은 이미 모든 권한이 있습니다.');
+  const members = await ctx.store.getMembers(task.id);
+  const existing = members.find((m) => m.user_id === user.id);
+  if (!existing && members.length >= MAX_TASK_MEMBERS) throw new WorkError('INVALID_INPUT', `함께 작업할 사람은 ${MAX_TASK_MEMBERS}명까지입니다.`, 409);
+  if (existing?.role !== role) {
+    await ctx.store.addMember(task.id, task.organization_id, user.id, role, actor.userId);
+    await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: existing ? 'member.role_changed' : 'member.added', details: { user_id: user.id, role, before: existing?.role ?? null } });
+  }
+  return { members: await memberViews(ctx, task), canManage: true };
+}
+
+export async function removeTaskMember(ctx: WorkContext, actor: WorkActor, taskId: string, userId: string) {
+  const { task, access } = await loadTask(ctx, actor, taskId);
+  if (!access.manageMembers) throw new WorkError('FORBIDDEN', '함께 작업할 사람은 작업을 만든 사람만 정할 수 있습니다.', 403);
+  if (!/^[0-9a-f-]{36}$/i.test(userId) || !(await ctx.store.removeMember(task.id, task.organization_id, userId))) {
+    throw new WorkError('NOT_FOUND', '이 작업에 함께하는 사람이 아닙니다.', 404);
+  }
+  await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: 'member.removed', details: { user_id: userId } });
+  return { members: await memberViews(ctx, task), canManage: true };
+}
+
+/**
+ * 작업 지우기(2026-12-05) — 만든 사람만, 처리 중이 아닐 때만. 되돌릴 수 없다.
+ * 순서는 사용자 탈퇴와 같다: 저장소 경로를 먼저 모으고 → 작업 행을 지우고(판·원자료·결과물·실행·확인 사항·사건이 연쇄 삭제) → 저장소 원본을 지운다.
+ * 행을 지우기 전에 원본을 지우면, 행 삭제가 실패했을 때 기록만 남고 파일이 사라진다.
+ * 사건은 작업에 묶으면 함께 지워지므로 기관 단위 사건(task_id NULL)으로 남긴다 — 제목·파일 이름은 싣지 않는다.
+ */
+export async function deleteTask(ctx: WorkContext, actor: WorkActor, taskId: string) {
+  const { task, access } = await loadTask(ctx, actor, taskId);
+  if (!access.isOwner) throw new WorkError('FORBIDDEN', '작업을 만든 사람만 지울 수 있습니다.', 403);
+  const busy = 'AI가 처리하는 중에는 지울 수 없습니다. 실행을 멈추거나 끝난 뒤 지워 주세요.';
+  if (task.status === 'processing') throw new WorkError('VERSION_CONFLICT', busy, 409);
+  const [sources, artifacts] = await Promise.all([
+    ctx.store.listSources(task.id, task.organization_id),
+    ctx.store.listArtifacts(task.id, task.organization_id),
+  ]);
+  const paths = [
+    ...sources.flatMap((s) => [s.storage_path, s.extract_path]),
+    ...artifacts.flatMap((a) => [a.storage_path, typeof a.preview?.pdfPath === 'string' ? a.preview.pdfPath : null]),
+  ].filter((p): p is string => typeof p === 'string' && p.length > 0);
+  if (!(await ctx.store.deleteTaskIfIdle(task.id, task.organization_id))) throw new WorkError('VERSION_CONFLICT', busy, 409);
+  let filesRemoved = true;
+  if (paths.length > 0) {
+    try {
+      await ctx.files.remove([...new Set(paths)]);
+    } catch {
+      filesRemoved = false;
+    }
+  }
+  await ctx.store.insertEvent({
+    organizationId: task.organization_id,
+    taskId: null,
+    actorId: actor.userId,
+    type: 'task.deleted',
+    details: { task_id: task.id, workflow: task.workflow_key, sources: sources.length, artifacts: artifacts.length, files_removed: filesRemoved },
+  });
+  return { deleted: true, filesRemoved };
 }
 
 export async function getRunForActor(ctx: WorkContext, actor: WorkActor, taskId: string, runId: string) {

@@ -12,7 +12,7 @@ export type { AttentionItem };
 
 export async function loadMyAttention(actor: ActorScope, nowMs = Date.now(), db = supabaseAdmin): Promise<AttentionItem[]> {
   if (!actor.organizationId) return [];
-  const [approvals, schedules, official] = await Promise.all([
+  const [approvals, schedules, official, reviewing] = await Promise.all([
     // 보내기 전 확인을 기다리는 내 결과(기한 7일 안) — 앱마다 묶어 그 앱의 실행 화면으로
     db.from('app_outbound_deliveries').select('agent_id')
       .eq('user_id', actor.userId).eq('organization_id', actor.organizationId).eq('status', 'awaiting_approval')
@@ -26,16 +26,31 @@ export async function loadMyAttention(actor: ActorScope, nowMs = Date.now(), db 
         .eq('organization_id', actor.organizationId).in('department_id', actor.managedDepartmentIds)
         .eq('approval_status', 'pending').is('deleted_at', null)
       : Promise.resolve({ count: 0, error: null }),
+    // (2026-12-05) 내가 검토 역할로 함께하는 업무 작업 — 그중 검토를 기다리는 것만 아래에서 센다
+    db.from('work_task_members').select('task_id')
+      .eq('user_id', actor.userId).eq('organization_id', actor.organizationId).eq('role', 'reviewer')
+      .limit(200),
   ]);
   if (approvals.error) throw approvals.error;
   if (schedules.error) throw schedules.error;
   if (official.error) throw official.error;
+  if (reviewing.error) throw reviewing.error;
+  const reviewIds = ((reviewing.data ?? []) as { task_id: string }[]).map((r) => r.task_id);
+  let reviewTaskIds: string[] = [];
+  if (reviewIds.length > 0) {
+    const waiting = await db.from('work_tasks').select('id')
+      .eq('organization_id', actor.organizationId).in('id', reviewIds).eq('status', 'needs_review')
+      .limit(200);
+    if (waiting.error) throw waiting.error;
+    reviewTaskIds = ((waiting.data ?? []) as { id: string }[]).map((t) => t.id);
+  }
   const byAgent = new Map<string, number>();
   for (const r of (approvals.data ?? []) as { agent_id: string }[]) byAgent.set(r.agent_id, (byAgent.get(r.agent_id) ?? 0) + 1);
   const counts: AttentionCounts = {
     approvalsByAgent: [...byAgent.entries()].map(([agentId, count]) => ({ agentId, count })),
     pausedSchedules: ((schedules.data ?? []) as { paused_reason: string | null }[]).filter((s) => s.paused_reason !== PAUSED_BY_USER).length,
     officialRequests: official.count ?? 0,
+    reviewTaskIds,
   };
   return attentionItems(counts);
 }

@@ -23,6 +23,8 @@ import type {
  * 이 경계는 권한을 판정하지 않는다 — 권한은 서비스가 access.ts로 본다. 대신 모든 조회는 id와 함께
  * organization_id를 받아 기관을 넘는 행을 돌려주지 않는다(심층 방어).
  */
+export interface WorkUserLabel { id: string; email: string; full_name: string | null }
+
 export interface TemplateVersionRow {
   id: string;
   organization_id: string | null;
@@ -209,8 +211,16 @@ export interface WorkStore {
   getMembers(taskId: string): Promise<WorkMemberRow[]>;
   addMember(taskId: string, organizationId: string, userId: string, role: MemberRole, grantedBy: string): Promise<void>;
   listTasks(q: TaskListQuery): Promise<WorkTaskRow[]>;
+  /** 구성원 빼기 — 뺐으면 true */
+  removeMember(taskId: string, organizationId: string, userId: string): Promise<boolean>;
+  /** 이 기관 부서의 쓸 수 있는 직원(사용 중·탈퇴 안 함·슈퍼관리자 아님)을 이메일(소문자)로 — 없으면 null */
+  findOrgUserByEmail(email: string, organizationId: string): Promise<WorkUserLabel | null>;
+  /** 구성원 표시용 이름·이메일(이 기관 부서의 사람만) */
+  getUserLabels(userIds: string[], organizationId: string): Promise<WorkUserLabel[]>;
   /** revision이 기대와 같을 때만 바꾼다(제목·기한 등 메타데이터 동시 수정). 바뀐 행 또는 null */
   updateTaskIfRevision(id: string, organizationId: string, expectedRevision: number, patch: Partial<WorkTaskRow>): Promise<WorkTaskRow | null>;
+  /** 작업 지우기 — 처리 중이 아니고 기다리거나 도는 실행이 없을 때만(딸린 판·원자료·결과물·실행 행은 연쇄 삭제). 지웠으면 true */
+  deleteTaskIfIdle(id: string, organizationId: string): Promise<boolean>;
   /** 실행·검토가 상태를 옮길 때 — 조건 없이(서비스가 이미 판정함) */
   setTaskStatus(id: string, organizationId: string, status: WorkTaskRow['status'], extra?: Partial<WorkTaskRow>): Promise<void>;
 

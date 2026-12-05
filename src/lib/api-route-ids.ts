@@ -245,6 +245,7 @@ export const API_ROUTES: readonly string[] = [
   'work/tasks/[id]',
   'work/tasks/[id]/currentize',
   'work/tasks/[id]/document',
+  'work/tasks/[id]/members',
   'work/tasks/[id]/evidence/[documentId]/open',
   'work/tasks/[id]/review',
   'work/tasks/[id]/revision-proposals',
