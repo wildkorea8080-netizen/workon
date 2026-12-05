@@ -25,7 +25,7 @@ export interface WorkflowImpl {
   /** 결과 파일 키(카탈로그 outputs의 key) — '검토 완료'가 요구하는 주 결과 */
   documentOutputKey: string;
   /** 함께 만드는 결과 파일(주 결과 포함, 순서대로). 없으면 주 결과 하나 */
-  outputs?: readonly { key: string; format: 'hwpx' | 'xlsx' }[];
+  outputs?: readonly { key: string; format: 'hwpx' | 'xlsx'; optional?: true }[];
   /** 직원이 정하는 칸 — AI가 쓰지 않는다(공개구분·경유처럼 행정 판단이 필요한 값). 비면 확인 사항으로 알린다 */
   humanOnlyLabels: readonly string[];
   /**
@@ -91,6 +91,8 @@ const report: WorkflowImpl = {
   defaultTemplateRef: 'builtin:report',
   requiredFieldLabels: ['제목', '개요', '주요 내용'],
   documentOutputKey: 'report',
+  // 1쪽 요약(선택 산출물) — 그 판의 큰 항목 줄을 표준 보고서 양식에 담는다(report-summary.ts). 못 만들어도 보고서·검토 완료는 막지 않는다
+  outputs: [{ key: 'report', format: 'hwpx' }, { key: 'summary', format: 'hwpx', optional: true }],
   usesCurrentizeWhenPrior: true,
   humanOnlyLabels: [],
   prefill(values, { departmentName, today }) {
@@ -213,6 +215,11 @@ const IMPLEMENTATIONS: Partial<Record<WorkflowKey, WorkflowImpl>> = {
   reply,
   'audit-response': auditResponse,
 };
+
+/** 검토 완료가 요구하는 결과 파일 키 — 선택 산출물(1쪽 요약 등)은 빼고 */
+export function requiredOutputKeysOf(impl: WorkflowImpl): string[] {
+  return impl.outputs?.filter((o) => !o.optional).map((o) => o.key) ?? [impl.documentOutputKey];
+}
 
 /** 만들 결과 파일 키 — 주 결과가 먼저 */
 export function outputKeysOf(impl: WorkflowImpl): string[] {

@@ -664,6 +664,6 @@ describe.skipIf(!url)('현행화 흐름(실제 Postgres·실제 파일)', () => 
     expect(d.version!.fields.length).toBeGreaterThan(0);
     expect(await contentOf(d.version!.id)).toBeUndefined();
     expect((await ctx.store.getVersion(d.version!.id, actor.organizationId))!.template_version_id).toBe(task.template_version_id);
-    expect(d.currentArtifacts.map((a) => [a.output_key, a.format])).toEqual([['report', 'hwpx']]);
+    expect(d.currentArtifacts.map((a) => [a.output_key, a.format])).toEqual([['report', 'hwpx'], ['summary', 'hwpx']]); // 1쪽 요약(2026-12-05)도 함께
   });
 });

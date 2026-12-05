@@ -4,7 +4,7 @@ import { createHash } from 'crypto';
 import type { WorkContext } from './context';
 import { taskAccess, type TaskAccess } from './access';
 import { getWorkflow, isWorkflowKey, CATALOG_VERSION } from './catalog';
-import { getWorkflowImpl, summarizeWorkflows, definitionFor, outputKeysOf } from './workflows';
+import { getWorkflowImpl, summarizeWorkflows, definitionFor, outputKeysOf, requiredOutputKeysOf } from './workflows';
 import { checkForm } from './workflows/form';
 import { applyPatches, cleanFieldValue, mergeGenerated, normalizeStoredFields, parsePatches } from './documents/fields';
 import { MAX_SLOT_TEXT } from '@/lib/doc-fill';
@@ -712,8 +712,9 @@ export async function completionGate(ctx: WorkContext, task: WorkTaskRow) {
   const blocking = items.filter((i) => i.severity === 'blocking' && i.state === 'open').length;
   const currentize = (version?.content as { currentize?: CurrentizeContent } | null)?.currentize;
   const needsCheck = currentize?.schema === 'currentize/1' ? currentize.changes.filter((c) => c.status === 'needs_check').length : 0;
-  // 함께 만드는 파일이 여럿이면 모두 지금 판으로 있어야 한다(회의록 + 후속조치표 등)
-  const keys = impl ? outputKeysOf(impl) : [];
+  // 함께 만드는 파일이 여럿이면 모두 지금 판으로 있어야 한다(회의록 + 후속조치표 등). 선택 산출물(1쪽 요약)은 요구하지 않고,
+  // 현행화 판은 파일 만들기와 같은 목록(주 결과 + 변경 내역표)
+  const keys = !impl ? [] : currentize?.schema === 'currentize/1' ? [impl.documentOutputKey, CHANGE_LOG_KEY] : requiredOutputKeysOf(impl);
   const artifactReady = keys.length > 0 && keys.every((k) => artifacts.some((a) => a.document_version_id === versionId && a.output_key === k && a.validation_status === 'valid'));
   return { blocking, artifactReady, needsCheck };
 }

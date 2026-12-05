@@ -3,8 +3,10 @@ import { safeFileName } from '@/lib/generated-files';
 import type { WorkContext } from './context';
 import { WorkError, type WorkArtifactRow, type WorkTaskRow } from './types';
 import { normalizeStoredFields } from './documents/fields';
-import { loadTemplateBytes } from './documents/templates';
-import { generateDocumentFile } from './documents/generate-file';
+import { loadTemplateBytes, ensureBuiltinTemplateVersion } from './documents/templates';
+import { generateDocumentFile, readFillableTemplate } from './documents/generate-file';
+import { fieldsFromSlots } from './documents/fields';
+import { SUMMARY_OUTPUT_KEY, summaryValues } from './workflows/report-summary';
 import { artifactStoragePath } from './files';
 import { RENDERER_UNAVAILABLE_REASON } from './documents/renderer';
 import { checkPackage } from './documents/package-check';
@@ -111,6 +113,15 @@ export async function buildArtifact(ctx: WorkContext, task: WorkTaskRow, version
     } else {
       throw new WorkError('OUTPUT_INVALID', '현행화 판에서 만들 수 없는 결과 파일입니다.', 422);
     }
+  } else if (impl?.key === 'report' && outputKey === SUMMARY_OUTPUT_KEY) {
+    // 1쪽 요약 — 그 판의 큰 항목 줄을 표준 보고서 양식에(기관 양식을 써도 요약은 표준 양식)
+    const tv = await ensureBuiltinTemplateVersion(ctx.store, 'builtin:report');
+    const bytes = await loadTemplateBytes(ctx.files, tv);
+    const read = await readFillableTemplate(bytes, tv.file_name);
+    const values = summaryValues(normalizeStoredFields(v.fields));
+    const fields = fieldsFromSlots(read.slots).map((f) => ({ ...f, value: values[f.label] ?? '' }));
+    const doc = await generateDocumentFile(bytes, tv.file_name, fields);
+    gen = { bytes: doc.bytes, format: doc.format, mimeType: doc.mimeType, sha256: doc.sha256, entries: doc.check.entries, uncompressedBytes: doc.check.uncompressedBytes };
   } else if (impl?.kind === 'collection') {
     gen = await buildCollectionFile(task, v.content);
   } else if (impl?.kind === 'items' && format === 'xlsx') {

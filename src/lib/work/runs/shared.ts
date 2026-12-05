@@ -58,7 +58,19 @@ export async function buildFileStep(ctx: WorkContext, run: WorkRunRow, task: Wor
   const v = await ctx.store.getVersion(versionId, task.organization_id);
   const currentized = Boolean((v?.content as { currentize?: unknown } | null)?.currentize);
   const keys = currentized ? [impl.documentOutputKey, CHANGE_LOG_KEY] : outputKeysOf(impl);
+  const optional = new Set(impl.outputs?.filter((o) => o.optional).map((o) => o.key) ?? []);
   const built = [];
-  for (const key of keys) built.push(await buildArtifact(ctx, task, versionId, key, run.id));
+  for (const key of keys) {
+    if (!optional.has(key)) {
+      built.push(await buildArtifact(ctx, task, versionId, key, run.id));
+      continue;
+    }
+    // 선택 산출물(1쪽 요약 등)은 못 만들어도 주 결과·실행을 실패로 만들지 않는다 — 운영 기록만
+    try {
+      built.push(await buildArtifact(ctx, task, versionId, key, run.id));
+    } catch (err) {
+      await ctx.log({ level: 'warning', category: 'work', message: '선택 결과 파일을 만들지 못했습니다', details: { task_id: task.id, output_key: key, code: (err as { code?: string })?.code ?? null } });
+    }
+  }
   return { artifactId: built[0].id, sha256: built[0].sha256, previewStatus: built[0].preview_status, artifactIds: built.map((a) => a.id) };
 }
