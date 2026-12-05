@@ -35,7 +35,9 @@ describe('정의', () => {
     expect(lookupArticleNumber('15')).toBe('15');
     expect(lookupArticleNumber('제 15 조')).toBe('15');
     expect(lookupArticleNumber('015조')).toBe('15');
-    for (const bad of ['15항', '제15조의2', 'abc', '12345']) expect(lookupArticleNumber(bad)).toBeNull();
+    // (2026-12-05) 직원이 흔히 쓰는 꼴 — 조 번호만 남긴다(가지 조문은 같은 조 번호로 함께 온다)
+    for (const ok of ['제15조의2', '제15조 제1항', '15조 1항 2호', '제15조(목적)', '제15조의 2 제3항']) expect(lookupArticleNumber(ok)).toBe('15');
+    for (const bad of ['15항', 'abc', '12345', '15조 그리고 16조', '제15조(목적) 외']) expect(lookupArticleNumber(bad)).toBeNull();
   });
 });
 

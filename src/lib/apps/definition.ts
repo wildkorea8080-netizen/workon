@@ -128,10 +128,15 @@ export function appLookupAgentIds(steps: AppStep[] | null | undefined, ownAgentI
 }
 const AGENT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const APP_LOOKUP_ARTICLE_MAX = 40;
-/** 입력값이 들어간 조문 칸 → 조 번호(숫자 1~4자리). '제15조'·'15조'·'15'를 받고, 비면 ''(앞 조문부터), 그 밖은 null(멈춤) */
+/**
+ * 입력값이 들어간 조문 칸 → 조 번호(숫자 1~4자리). '제15조'·'15조'·'15'를 받고, 비면 ''(앞 조문부터), 그 밖은 null(멈춤).
+ * (2026-12-05) 직원이 흔히 쓰는 '제15조의2'·'제15조 제1항 제2호'·'제15조(목적)'도 받는다 — 조 단위로 읽으므로 조 번호만 남긴다
+ * (가지 조문 '의2'는 법령 조회가 같은 조 번호로 함께 돌려준다). 예전엔 이 꼴이 앞 조회 단계를 돈 뒤 '숫자로 입력' 오류로 멈췄다
+ */
 export function lookupArticleNumber(rendered: string): string | null {
   if (!rendered) return '';
-  const m = /^제?\s*(\d{1,4})\s*조?$/.exec(rendered);
+  const text = rendered.trim().replace(/\s*\([^()]{0,40}\)\s*$/, '');
+  const m = /^제?\s*(\d{1,4})\s*(?:조(?:\s*의\s*\d{1,3})?(?:\s*제?\s*\d{1,3}\s*[항호목])*)?$/.exec(text);
   return m ? String(Number(m[1])) : null;
 }
 export const APP_LOOKUP_QUERY_MAX = 200;

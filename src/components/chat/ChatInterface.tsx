@@ -46,6 +46,7 @@ import { isImeComposing } from '@/lib/ime';
 import { readRechecked, type RecheckedNumber } from '@/lib/assistant/number-research';
 import { questionText, readRevision, revisionEligibility, type RevisionView } from '@/lib/assistant/answer-revise-spec';
 import { canRegenerate, REDO_FAILED } from './redo-turn';
+import { localMessageId } from './local-message-id';
 import { ANSWER_REWRITES, ANSWER_REWRITE_HINT } from '@/lib/answer-rewrite';
 import { STOP_FAILED, STOPPED_EMPTY_TEXT } from '@/lib/assistant/stop-spec';
 import AnswerRevision from './AnswerRevision';
@@ -617,7 +618,7 @@ export default function ChatInterface({
     // 거절되면 되돌릴 준비된 칩(clear 전에 잡아 둔다)
     const sentChips = fileAttach.chips.filter(c => c.stage === 'ready' && c.attachment);
     const userMsg: Message = {
-      id: Date.now().toString(),
+      id: localMessageId(),
       role: 'user',
       createdAt: new Date().toISOString(),
       content: inputMessage.trim() || (fileIds.length > 0 ? fileOnlyText : ''),
@@ -695,7 +696,9 @@ export default function ChatInterface({
       return;
     }
     followBottom();
-    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', createdAt: new Date().toISOString(), content: text, attachments: question.attachments }]);
+    // 질문 말풍선은 갱신 함수 밖에서 만든다 — 안에서 만들면 늦게 돌아 답 말풍선과 id가 겹칠 수 있었다(local-message-id.ts)
+    const againMsg: Message = { id: localMessageId(), role: 'user', createdAt: new Date().toISOString(), content: text, attachments: question.attachments };
+    setMessages(prev => [...prev, againMsg]);
     await sendTurn(
       { message: text, conversationId, images: [], attachmentIds: [], docTags: last.docTags ?? [], basisDate: last.basisDate ?? '' },
       [],
@@ -711,7 +714,8 @@ export default function ChatInterface({
     const last = messages[messages.length - 1];
     if (isLoading || redoBusy || agentBlocked || !conversationId || last?.role !== 'assistant' || !last.savedId || last.error) return;
     followBottom();
-    setMessages(prev => [...prev.filter(m => !m.refusal), { id: Date.now().toString(), role: 'user', createdAt: new Date().toISOString(), content: prompt }]);
+    const rewriteMsg: Message = { id: localMessageId(), role: 'user', createdAt: new Date().toISOString(), content: prompt };
+    setMessages(prev => [...prev.filter(m => !m.refusal), rewriteMsg]);
     await sendTurn(
       { message: prompt, conversationId, images: [], attachmentIds: [], docTags: last.docTags ?? [], basisDate: last.basisDate ?? '' },
       [],
@@ -724,7 +728,7 @@ export default function ChatInterface({
     sentChips: Parameters<typeof fileAttach.restore>[0],
     skipDocuments: boolean,
   ) => {
-    const assistantId = String(Date.now() + 1);
+    const assistantId = localMessageId();
     // 일반 답변으로 받은 응답에는 말풍선 위 표시를 단다
     const skipped = skipDocuments ? true : undefined;
     setIsLoading(true);
