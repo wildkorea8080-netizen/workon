@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-06(새벽): 정산 보고·접수 검토 메모 한글 파일 — 마이그레이션 없음
+
+- 무엇: 카탈로그 선택 산출물 둘 — '예산·정산 대사'의 정산 보고(`settlementReport` HWPX, `workflows/settlement/report.ts`)와 '접수공문 처리'의 접수 검토 메모(`intakeMemo` HWPX, `workflows/items/intake-memo.ts`). 둘 다 모델 없이 판에 저장된 대사 결과·요청 항목만 표준 보고서 양식에(`artifacts.ts` `buildStandardReportFile`), 숫자·항목은 대사표·처리표 엑셀과 같은 값, 선택 산출물이라 못 만들어도 주 결과·검토 완료는 막지 않음. 이로써 선택 산출물 셋(1쪽 요약·정산 보고·접수 검토 메모)이 모두 만들어진다. `tests/batch-0393.test.ts`·`batch-0394.test.ts`·`work-p4-flow`·`work-p5-flow`
+- 배포: `389874f`(코드)·`4559eaa`(문서) — 가지 Preview Ready(`dpl_8cvFimxbrftCtdXAGT4AomRdeGWo`) 뒤 `main` 푸시 → `dpl_F3Bih4Sp3awCLTfzvPzF3TinSghg`(production Ready, 02:02 KST, 운영 주소가 이 배포). 되돌릴 곳은 `dpl_FfSGvoVdYEZYwunPwaS9Xo97F4wQ`
+- 배포 전: 적용할 마이그레이션 없음, 시험 DB 다시 만든 뒤 `db:drift` 어긋남 없음, 타입 검사·전체 시험 5,900개 통과
+- 배포 뒤: 로그인 없는 `POST /api/chat` 401·`/login` 200, 응답 `X-Vercel-Id` icn1. 앱 예약 실행기 심장 박동·pg_net 200, 최근 60분 critical·error 없음
+- 못 본 것: 운영에서 정산·접수 작업을 돌려 파일을 받아 보지 않음(로그인 필요), 한글에서 열어 보지 않음. 이미 만든 판에는 새 파일이 없다(다음에 파일을 만들 때부터)
+
 ## 2026-12-05(밤 2): 보고서의 1쪽 요약 — 마이그레이션 없음
 
 - 무엇: 보고서·사업계획의 선택 산출물 '1쪽 요약' — 판의 파일을 만들 때 `summary` HWPX를 함께(`workflows/report-summary.ts`, 모델 없이 칸의 큰 항목 줄을 표준 보고서 양식에, 숫자는 본문 그대로). 선택 산출물은 못 만들어도 실행·보고서를 실패로 만들지 않고 검토 완료가 요구하지 않음(`requiredOutputKeysOf`). 같은 묶음: 검토 완료 판정이 현행화 판에는 파일 만들기와 같은 목록(주 결과 + 변경 내역표). `tests/batch-0392.test.ts`
