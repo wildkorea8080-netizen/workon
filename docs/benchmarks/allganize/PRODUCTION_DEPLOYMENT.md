@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-05(밤): 업무 작업 넘기기·떠난 직원의 업무 작업 — 마이그레이션 없음
+
+- 무엇: ① 작업 넘기기 — 만든 사람이 같은 기관 동료에게 주인을 넘김(작업 부서도 받는 사람 부서로), 넘긴 사람은 '보기만'으로 남음(`POST /api/work/tasks/[id]/owner`, 사건 `task.owner_changed`) ② 떠난 직원의 업무 작업 — 만든 직원이 사용 중지·탈퇴하면 작업을 아무도 넘기거나 지울 수 없었다. 기관 전체 관리자가 관리자 '업무 관리'에서 목록(제목·업무·상태·만든 사람만)을 보고 사유와 함께 동료에게 넘김(`/api/admin/work-orphans`, 관리자는 내용을 열지 않음, 사건 `task.owner_reassigned`·보안 로그 `work_task_reassigned` high). `tests/batch-0390~0391.test.ts`
+- 배포: `59d18ce`(코드)·`8689087`(문서) — 가지 Preview Ready(`dpl_3ArEZXeKvaxqNvJKVUbkqzkRfKFW`) 뒤 `main` 푸시 → `dpl_9gBrUx8DUy33iEZ1cU3XhKRNoWpg`(production Ready, 22:10 KST, 운영 주소가 이 배포). 되돌릴 곳은 `dpl_Gk6z9yMzhnkTd8LC6PfZZjAjxvmU`
+- 배포 전: 적용할 마이그레이션 없음, 시험 DB 다시 만든 뒤 `db:drift` 어긋남 없음, 타입 검사·전체 시험 5,889개 통과
+- 배포 뒤: 로그인 없는 `POST /api/chat` 401·`/login` 200·새 주소 둘(`/api/admin/work-orphans`·작업 넘기기) 401, 응답 `X-Vercel-Id` icn1. 앱 예약 실행기 심장 박동·pg_net 200, 최근 60분 critical·error 없음
+- 못 본 것: 로그인한 화면에서 넘기기 단추(앱 안 브라우저 로그아웃 상태)
+
 ## 2026-12-05(오후): 업무 작업 지우기·함께 작업하기·검토할 업무 작업 — 마이그레이션 없음
 
 - 무엇: ① 업무 작업 지우기 — 지울 길이 없어 잘못 만들었거나 개인정보가 든 자료를 올린 작업도 남았다. 작업실 '작업 지우기'(만든 사람만·두 번 눌러 확인, 처리 중이거나 기다리는/도는 실행이 있으면 409), 행 삭제 뒤 저장소 원본 삭제, 기관 단위 사건 `task.deleted`(작업 id·업무·개수만) ② 함께 작업하기 — 구성원 역할은 있었지만 더하는 길이 없어 팀장이 초안을 검토할 수 없었다. 작업실 '함께 작업'(`GET`·`POST`·`DELETE /api/work/tasks/[id]/members` — 만든 사람이 같은 기관의 쓸 수 있는 직원을 이메일로 보기만·함께 고치기·검토로, 20명) ③ 사이드바 '확인할 일'에 '검토할 업무 작업'(내가 검토 역할인 작업 중 검토를 기다리는 것). `tests/batch-0387~0389.test.ts`
