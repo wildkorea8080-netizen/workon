@@ -121,7 +121,11 @@ describe.skipIf(!url)('P5 업무(실제 Postgres·실제 파일)', () => {
     expect(s.budget.find((b) => b.item === '회의비')!.balance).toBe(-75_000);
     expect(d.review.find((r) => r.code === 'OVER_BUDGET')!.severity).toBe('blocking');
     await expect(svc.reviewTask(ctx, actor, task.id, { action: 'approve', versionId: d.version!.id })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
-    expect(d.currentArtifacts.map((a) => [a.output_key, a.format, a.validation_status])).toEqual([['reconciliation', 'xlsx', 'valid']]);
+    // 정산 보고 HWPX(선택 산출물, 2026-12-06)도 같은 판으로 — 대사표와 같은 숫자, 지급·전표는 하지 않았다고 밝힘
+    expect(d.currentArtifacts.map((a) => [a.output_key, a.format, a.validation_status])).toEqual([['reconciliation', 'xlsx', 'valid'], ['settlementReport', 'hwpx', 'valid']]);
+    const report = await (await JSZip.loadAsync(await fileOf(d.currentArtifacts[1].id))).file('Contents/section0.xml')!.async('string');
+    for (const t of ['2026년 9월 사업비 정산 보고<', '905,000원', '회의비', '-75,000원', '지급·전표 입력은 하지 않았습니다']) expect(report).toContain(t);
+    expect(report).not.toContain('{{');
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load((await fileOf(d.currentArtifacts[0].id)) as unknown as ArrayBuffer);
     const sheet = wb.getWorksheet('대사표')!;

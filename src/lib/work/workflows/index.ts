@@ -111,7 +111,8 @@ const intake: WorkflowImpl = {
   defaultTemplateRef: null,
   requiredFieldLabels: [],
   documentOutputKey: 'actionSheet',
-  outputs: [{ key: 'actionSheet', format: 'xlsx' }],
+  // 접수 검토 메모(선택 산출물, 2026-12-06) — 판의 요청 항목을 표준 보고서 양식에(items/intake-memo.ts). 못 만들어도 처리표·검토 완료는 막지 않는다
+  outputs: [{ key: 'actionSheet', format: 'xlsx' }, { key: 'intakeMemo', format: 'hwpx', optional: true }],
   humanOnlyLabels: [],
   prefill: () => ({}),
 };
@@ -147,7 +148,8 @@ const settlement: WorkflowImpl = {
   defaultTemplateRef: null,
   requiredFieldLabels: [],
   documentOutputKey: 'reconciliation',
-  outputs: [{ key: 'reconciliation', format: 'xlsx' }],
+  // 정산 보고(선택 산출물, 2026-12-06) — 판의 대사 결과를 표준 보고서 양식에(settlement/report.ts). 못 만들어도 대사표·검토 완료는 막지 않는다
+  outputs: [{ key: 'reconciliation', format: 'xlsx' }, { key: 'settlementReport', format: 'hwpx', optional: true }],
   humanOnlyLabels: [],
   prefill: () => ({}),
 };

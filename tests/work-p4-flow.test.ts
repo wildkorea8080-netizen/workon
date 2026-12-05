@@ -157,7 +157,11 @@ describe.skipIf(!url)('P4 업무 연결(실제 Postgres·실제 파일)', () => 
     ]);
     expect(di.version!.items!.extra![0].values.I1).toContain('기획팀');
     expect(di.review.map((r) => r.code)).toEqual(expect.arrayContaining(['DEADLINE_CONFLICT', 'ITEM_RELATIVE_DEADLINE', 'ITEM_PERSON_UNVERIFIED']));
-    expect(di.currentArtifacts.map((a) => [a.output_key, a.format, a.validation_status])).toEqual([['actionSheet', 'xlsx', 'valid']]);
+    // 접수 검토 메모 HWPX(선택 산출물, 2026-12-06)도 같은 판으로 — 처리표와 같은 값, 담당 부서는 후보라고 밝힘
+    expect(di.currentArtifacts.map((a) => [a.output_key, a.format, a.validation_status])).toEqual([['actionSheet', 'xlsx', 'valid'], ['intakeMemo', 'hwpx', 'valid']]);
+    const memo = await (await JSZip.loadAsync(await fileOf(di.currentArtifacts[1].id))).file('Contents/section0.xml')!.async('string');
+    for (const t of ['3분기 실적 제출 요청 접수 검토 메모', '접수일: 2026-10-20', '기한 2026-10-30', '기한 2026-10-31', '기획팀', '배부는 담당자가 정합니다', '기한이 서로 다릅니다']) expect(memo).toContain(t);
+    expect(memo).not.toContain('{{');
     const sheet = new ExcelJS.Workbook();
     await sheet.xlsx.load((await fileOf(di.currentArtifacts[0].id)) as unknown as ArrayBuffer);
     expect((sheet.worksheets[0].getRow(6).values as string[]).slice(1)[5]).toBe('접수 후 3일 이내 (원문)');

@@ -7,6 +7,9 @@ import { loadTemplateBytes, ensureBuiltinTemplateVersion } from './documents/tem
 import { generateDocumentFile, readFillableTemplate } from './documents/generate-file';
 import { fieldsFromSlots } from './documents/fields';
 import { SUMMARY_OUTPUT_KEY, summaryValues } from './workflows/report-summary';
+import { SETTLEMENT_REPORT_KEY, settlementReportValues } from './workflows/settlement/report';
+import { kstDate } from './workflows/regulations/memo';
+import { INTAKE_MEMO_KEY, intakeMemoValues } from './workflows/items/intake-memo';
 import { artifactStoragePath } from './files';
 import { RENDERER_UNAVAILABLE_REASON } from './documents/renderer';
 import { checkPackage } from './documents/package-check';
@@ -93,6 +96,16 @@ async function buildAuditIndexFile(task: WorkTaskRow, content: Record<string, un
  * 순서: 원본 양식 + 판의 필드 → 파일 만들기 → 패키지 검사 → 저장소(같은 경로라 다시 시도해도 한 벌) → 기록 → 미리보기 상태.
  * 기록이 실패하면 올린 객체를 지운다(기록 없는 파일은 아무도 받거나 지울 수 없다).
  */
+/** 표준 보고서 양식(builtin:report)에 칸 이름 → 글을 담아 HWPX — 1쪽 요약·정산 보고가 함께 쓴다. 없는 칸은 비운다 */
+async function buildStandardReportFile(ctx: WorkContext, values: Record<string, string>): Promise<BuiltFile> {
+  const tv = await ensureBuiltinTemplateVersion(ctx.store, 'builtin:report');
+  const bytes = await loadTemplateBytes(ctx.files, tv);
+  const read = await readFillableTemplate(bytes, tv.file_name);
+  const fields = fieldsFromSlots(read.slots).map((f) => ({ ...f, value: values[f.label] ?? '' }));
+  const doc = await generateDocumentFile(bytes, tv.file_name, fields);
+  return { bytes: doc.bytes, format: doc.format, mimeType: doc.mimeType, sha256: doc.sha256, entries: doc.check.entries, uncompressedBytes: doc.check.uncompressedBytes };
+}
+
 export async function buildArtifact(ctx: WorkContext, task: WorkTaskRow, versionId: string, outputKey: string, runId: string | null): Promise<WorkArtifactRow> {
   const existing = (await ctx.store.listArtifacts(task.id, task.organization_id)).find((a) => a.document_version_id === versionId && a.output_key === outputKey);
   if (existing) return existing;
@@ -115,13 +128,19 @@ export async function buildArtifact(ctx: WorkContext, task: WorkTaskRow, version
     }
   } else if (impl?.key === 'report' && outputKey === SUMMARY_OUTPUT_KEY) {
     // 1쪽 요약 — 그 판의 큰 항목 줄을 표준 보고서 양식에(기관 양식을 써도 요약은 표준 양식)
-    const tv = await ensureBuiltinTemplateVersion(ctx.store, 'builtin:report');
-    const bytes = await loadTemplateBytes(ctx.files, tv);
-    const read = await readFillableTemplate(bytes, tv.file_name);
-    const values = summaryValues(normalizeStoredFields(v.fields));
-    const fields = fieldsFromSlots(read.slots).map((f) => ({ ...f, value: values[f.label] ?? '' }));
-    const doc = await generateDocumentFile(bytes, tv.file_name, fields);
-    gen = { bytes: doc.bytes, format: doc.format, mimeType: doc.mimeType, sha256: doc.sha256, entries: doc.check.entries, uncompressedBytes: doc.check.uncompressedBytes };
+    gen = await buildStandardReportFile(ctx, summaryValues(normalizeStoredFields(v.fields)));
+  } else if (impl?.kind === 'settlement' && outputKey === SETTLEMENT_REPORT_KEY) {
+    // 정산 보고 — 판의 대사 결과를 표준 보고서 양식에(대사표 엑셀과 같은 숫자)
+    const r = ((v.content as Record<string, unknown> | null)?.settlement ?? null) as SettlementResult | null;
+    if (!r || r.schema !== 'settlement/1') throw new WorkError('OUTPUT_INVALID', '이 판에는 대사 결과가 없습니다.', 422);
+    const departmentName = await ctx.store.getDepartmentName(task.department_id, task.organization_id);
+    gen = await buildStandardReportFile(ctx, settlementReportValues({ title: task.title, period: String(task.form.period ?? ''), result: r, departmentName, today: kstDate(ctx.now()) }));
+  } else if (impl?.key === 'intake' && outputKey === INTAKE_MEMO_KEY) {
+    // 접수 검토 메모 — 판의 요청 항목(원문 인용·확인 표시)을 표준 보고서 양식에(처리표 엑셀과 같은 값)
+    const c = ((v.content as Record<string, unknown> | null)?.items ?? null) as ItemsContent | null;
+    if (!c || c.schema !== 'items/1') throw new WorkError('OUTPUT_INVALID', '이 판에는 뽑은 항목이 없습니다.', 422);
+    const departmentName = await ctx.store.getDepartmentName(task.department_id, task.organization_id);
+    gen = await buildStandardReportFile(ctx, intakeMemoValues({ title: task.title, receivedOn: String(task.form.receivedOn ?? ''), content: c, departmentName, today: kstDate(ctx.now()) }));
   } else if (impl?.kind === 'collection') {
     gen = await buildCollectionFile(task, v.content);
   } else if (impl?.kind === 'items' && format === 'xlsx') {
