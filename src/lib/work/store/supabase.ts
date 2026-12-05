@@ -88,14 +88,14 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
       // 이메일은 소문자로 저장된다(가입·등록이 다듬음) — ilike는 '_'를 아무 글자로 봐 다른 사람이 맞을 수 있어 같음으로 본다
       const { data, error } = await db
         .from('users')
-        .select('id, email, full_name, is_active, deleted_at, is_super_admin, departments!inner(organization_id)')
+        .select('id, email, full_name, department_id, is_active, deleted_at, is_super_admin, departments!inner(organization_id)')
         .eq('email', email)
         .eq('departments.organization_id', organizationId)
         .limit(1);
       if (error) fail(error);
-      const u = (data ?? [])[0] as { id: string; email: string; full_name: string | null; is_active: boolean | null; deleted_at: string | null; is_super_admin: boolean | null } | undefined;
+      const u = (data ?? [])[0] as { id: string; email: string; full_name: string | null; department_id: string; is_active: boolean | null; deleted_at: string | null; is_super_admin: boolean | null } | undefined;
       if (!u || u.is_active === false || u.deleted_at || u.is_super_admin) return null;
-      return { id: u.id, email: u.email, full_name: u.full_name };
+      return { id: u.id, email: u.email, full_name: u.full_name, department_id: u.department_id };
     },
     async getUserLabels(userIds, organizationId) {
       if (userIds.length === 0) return [];
@@ -132,6 +132,62 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
         .eq('id', id)
         .eq('organization_id', organizationId)
         .eq('revision', expectedRevision)
+        .select('*')
+        .maybeSingle();
+      if (error) fail(error);
+      return (data as WorkTaskRow) ?? null;
+    },
+    async listOrphanTasks(organizationId, limit) {
+      // 이 기관 부서의 사용 중지·탈퇴 직원(탈퇴도 is_active=false·부서는 남음) → 그 직원이 주인인 작업
+      const { data: gone, error: goneError } = await db
+        .from('users')
+        .select('id, full_name, deleted_at, departments!inner(organization_id)')
+        .eq('is_active', false)
+        .eq('departments.organization_id', organizationId)
+        .limit(1000);
+      if (goneError) fail(goneError);
+      const people = new Map(((gone ?? []) as { id: string; full_name: string | null; deleted_at: string | null }[]).map((u) => [u.id, u]));
+      if (people.size === 0) return [];
+      const ids = [...people.keys()];
+      const tasks: WorkTaskRow[] = [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await db
+          .from('work_tasks')
+          .select('id, title, workflow_key, status, updated_at, owner_id')
+          .eq('organization_id', organizationId)
+          .in('owner_id', ids.slice(i, i + 100))
+          .order('updated_at', { ascending: false })
+          .limit(limit);
+        if (error) fail(error);
+        tasks.push(...((data ?? []) as WorkTaskRow[]));
+      }
+      return tasks
+        .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+        .slice(0, limit)
+        .map((t) => {
+          const u = people.get(t.owner_id);
+          return { id: t.id, title: t.title, workflow_key: t.workflow_key, status: t.status, updated_at: t.updated_at, owner_id: t.owner_id, owner_name: u?.full_name ?? null, owner_withdrawn: Boolean(u?.deleted_at) };
+        });
+    },
+    async transferOwner(id, organizationId, fromOwnerId, toOwnerId, toDepartmentId) {
+      // PostgREST로는 revision + 1을 못 써, 지금 판 번호를 읽고 그 번호·지금 주인일 때만 바꾼다
+      const { data: cur, error: readError } = await db
+        .from('work_tasks')
+        .select('revision')
+        .eq('id', id)
+        .eq('organization_id', organizationId)
+        .eq('owner_id', fromOwnerId)
+        .maybeSingle();
+      if (readError) fail(readError);
+      if (!cur) return null;
+      const revision = (cur as { revision: number }).revision;
+      const { data, error } = await db
+        .from('work_tasks')
+        .update({ owner_id: toOwnerId, department_id: toDepartmentId, revision: revision + 1, updated_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('organization_id', organizationId)
+        .eq('owner_id', fromOwnerId)
+        .eq('revision', revision)
         .select('*')
         .maybeSingle();
       if (error) fail(error);

@@ -26,6 +26,8 @@ export default function TaskMembers({ taskId }: { taskId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Exclude<Role, 'owner'>>('reviewer');
+  const [handTo, setHandTo] = useState('');
+  const [confirmHand, setConfirmHand] = useState(false);
 
   const load = useCallback(async () => {
     const r = await api<MembersDto>(`/api/work/tasks/${taskId}/members`);
@@ -47,6 +49,16 @@ export default function TaskMembers({ taskId }: { taskId: string }) {
   const add = () =>
     void flight.run('add', async () => {
       if (await send({ method: 'POST', json: { email, role } })) setEmail('');
+    });
+
+  // 작업 넘기기 — 넘긴 뒤 나는 '보기만'이 되므로 화면을 다시 읽는다
+  const handOver = () =>
+    void flight.run('hand', async () => {
+      if (!confirmHand) return setConfirmHand(true);
+      const r = await api<{ transferred: boolean }>(`/api/work/tasks/${taskId}/owner`, { method: 'POST', json: { email: handTo } });
+      setConfirmHand(false);
+      if (!r.ok) return setError(r.error.message);
+      window.location.reload();
     });
 
   if (unread && !data) return <p className="text-[14px] text-red-700">함께 작업하는 사람을 지금 불러오지 못했습니다. 새로 고쳐 다시 열어 주세요.</p>;
@@ -114,6 +126,37 @@ export default function TaskMembers({ taskId }: { taskId: string }) {
           >
             더하기
           </button>
+        </div>
+      )}
+      {data.canManage && (
+        <div className="space-y-2 rounded-lg border border-[#DCE3EC] p-3">
+          <p className="text-[13px] font-semibold text-slate-700">작업 넘기기</p>
+          <p className="text-[12px] text-slate-500">인사이동·퇴직 때 이 작업의 주인을 같은 기관 동료에게 넘깁니다. 넘긴 뒤 나는 '보기만'으로 남고, 지우기·사람 정하기는 받은 사람이 합니다.</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="email"
+              value={handTo}
+              onChange={(e) => {
+                setHandTo(e.target.value);
+                setConfirmHand(false);
+              }}
+              placeholder="받을 직원의 이메일"
+              aria-label="작업을 받을 직원 이메일"
+              className="min-w-0 flex-1 rounded-md border border-[#DCE3EC] px-3 py-2 text-[14px]"
+            />
+            <button
+              onClick={handOver}
+              disabled={flight.running !== null || handTo.trim() === ''}
+              className="whitespace-nowrap rounded-[10px] border border-red-300 px-4 py-2 text-[14px] font-semibold text-red-700 disabled:border-slate-200 disabled:text-slate-400"
+            >
+              {confirmHand ? '한 번 더 누르면 넘깁니다' : '넘기기'}
+            </button>
+            {confirmHand && (
+              <button onClick={() => setConfirmHand(false)} className="whitespace-nowrap text-[13px] text-slate-600 hover:underline">
+                그만두기
+              </button>
+            )}
+          </div>
         </div>
       )}
       {error && <p role="alert" className="text-[14px] text-red-700">{error}</p>}

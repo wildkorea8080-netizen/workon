@@ -238,3 +238,53 @@ export async function workOverview(ctx: WorkContext, actor: WorkActor) {
   const names = new Map(WORKFLOWS.map((w) => [w.key, w.name]));
   return rows.map((r) => ({ ...r, name: names.get(r.workflow_key as WorkflowKey) ?? r.workflow_key }));
 }
+
+/**
+ * 떠난 직원의 업무 작업(2026-12-05) — 작업을 만든 직원이 사용 중지·탈퇴하면 그 작업은 주인 없이 남아, 아무도 지우거나 넘기거나
+ * 함께 작업할 사람을 정할 수 없었다(직원 본인의 '작업 넘기기'는 떠나기 전에만 된다). 기관 전체 관리자가 목록을 보고 같은 기관 동료에게 넘긴다.
+ *  - 관리자는 내용을 열지 않는다 — 목록은 제목·업무·상태·바뀐 때·만든 사람 이름뿐이고, 넘기기는 받을 사람만 정한다
+ *  - 주인이 아직 쓰는 직원이면 넘기지 않는다(409 — 그 직원이 직접 넘긴다), 사유 5자 이상, 사건 task.owner_reassigned
+ */
+export const MAX_ORPHAN_TASKS = 200;
+
+export async function listOrphanTasks(ctx: WorkContext, actor: WorkActor) {
+  requireWholeOrgWorkAdmin(actor);
+  const names = new Map(WORKFLOWS.map((w) => [w.key, w.name]));
+  const rows = await ctx.store.listOrphanTasks(actor.organizationId, MAX_ORPHAN_TASKS);
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    workflow: names.get(r.workflow_key as WorkflowKey) ?? r.workflow_key,
+    status: r.status,
+    updatedAt: r.updated_at,
+    ownerName: r.owner_name,
+    ownerWithdrawn: r.owner_withdrawn,
+  }));
+}
+
+export async function reassignOrphanTask(ctx: WorkContext, actor: WorkActor, taskId: string, input: { email: unknown; reason: unknown }) {
+  requireWholeOrgWorkAdmin(actor);
+  if (!/^[0-9a-f-]{36}$/i.test(taskId)) throw new WorkError('NOT_FOUND', '작업을 찾을 수 없습니다.', 404);
+  const task = await ctx.store.getTask(taskId, actor.organizationId);
+  if (!task) throw new WorkError('NOT_FOUND', '작업을 찾을 수 없습니다.', 404);
+  if (await ctx.store.isUserActive(task.owner_id)) {
+    throw new WorkError('VERSION_CONFLICT', '작업을 만든 직원이 아직 쓰고 있습니다 — 그 직원이 작업실의 \'작업 넘기기\'로 넘깁니다.', 409);
+  }
+  const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
+  if (reason.length < 5 || reason.length > 300) throw new WorkError('INVALID_INPUT', '넘기는 까닭을 5~300자로 적어 주세요.');
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new WorkError('INVALID_INPUT', '이메일을 바르게 적어 주세요.');
+  const to = await ctx.store.findOrgUserByEmail(email, actor.organizationId);
+  if (!to || !to.department_id) throw new WorkError('INVALID_INPUT', '이 기관에서 쓰고 있는 직원의 이메일이 아닙니다.');
+  const moved = await ctx.store.transferOwner(task.id, actor.organizationId, task.owner_id, to.id, to.department_id);
+  if (!moved) throw new WorkError('VERSION_CONFLICT', '그 사이 작업이 바뀌었습니다. 새로 고쳐 다시 시도해 주세요.', 409);
+  await ctx.store.removeMember(task.id, actor.organizationId, to.id);
+  await ctx.store.insertEvent({
+    organizationId: actor.organizationId,
+    taskId: task.id,
+    actorId: actor.userId,
+    type: 'task.owner_reassigned',
+    details: { from: task.owner_id, to: to.id, from_department: task.department_id, to_department: to.department_id, reason },
+  });
+  return { reassigned: true, from: task.owner_id, to: to.id };
+}

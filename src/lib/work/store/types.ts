@@ -23,7 +23,9 @@ import type {
  * 이 경계는 권한을 판정하지 않는다 — 권한은 서비스가 access.ts로 본다. 대신 모든 조회는 id와 함께
  * organization_id를 받아 기관을 넘는 행을 돌려주지 않는다(심층 방어).
  */
-export interface WorkUserLabel { id: string; email: string; full_name: string | null }
+/** 주인이 사용 중지·탈퇴한 작업(관리자 넘기기용) — 내용 없이 제목·업무·상태만 */
+export interface OrphanTaskRow { id: string; title: string; workflow_key: string; status: string; updated_at: string; owner_id: string; owner_name: string | null; owner_withdrawn: boolean }
+export interface WorkUserLabel { id: string; email: string; full_name: string | null; department_id?: string }
 
 export interface TemplateVersionRow {
   id: string;
@@ -219,6 +221,10 @@ export interface WorkStore {
   getUserLabels(userIds: string[], organizationId: string): Promise<WorkUserLabel[]>;
   /** revision이 기대와 같을 때만 바꾼다(제목·기한 등 메타데이터 동시 수정). 바뀐 행 또는 null */
   updateTaskIfRevision(id: string, organizationId: string, expectedRevision: number, patch: Partial<WorkTaskRow>): Promise<WorkTaskRow | null>;
+  /** 작업 넘기기 — 주인이 아직 fromOwnerId일 때만 주인·부서를 바꾼다(revision +1). 바뀐 행 또는 null */
+  transferOwner(id: string, organizationId: string, fromOwnerId: string, toOwnerId: string, toDepartmentId: string): Promise<WorkTaskRow | null>;
+  /** 주인이 사용 중지·탈퇴한 이 기관의 작업(최근에 바뀐 순) */
+  listOrphanTasks(organizationId: string, limit: number): Promise<OrphanTaskRow[]>;
   /** 작업 지우기 — 처리 중이 아니고 기다리거나 도는 실행이 없을 때만(딸린 판·원자료·결과물·실행 행은 연쇄 삭제). 지웠으면 true */
   deleteTaskIfIdle(id: string, organizationId: string): Promise<boolean>;
   /** 실행·검토가 상태를 옮길 때 — 조건 없이(서비스가 이미 판정함) */

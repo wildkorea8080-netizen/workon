@@ -1,7 +1,7 @@
 // src/lib/work/store/pg.ts
 import type { Pool, PoolClient } from 'pg';
 import { mapDbError } from './errors';
-import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow, WorkUserLabel } from './types';
+import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow, WorkUserLabel, OrphanTaskRow } from './types';
 import type {
   WorkArtifactRow,
   WorkDocumentVersionRow,
@@ -104,7 +104,7 @@ export function createPgWorkStore(db: Pool): WorkStore {
     async findOrgUserByEmail(email, organizationId) {
       return one<WorkUserLabel>(
         db,
-        `SELECT u.id, u.email, u.full_name FROM users u JOIN departments d ON d.id = u.department_id
+        `SELECT u.id, u.email, u.full_name, u.department_id FROM users u JOIN departments d ON d.id = u.department_id
           WHERE lower(u.email) = $1 AND d.organization_id = $2 AND u.is_active IS NOT FALSE AND u.deleted_at IS NULL AND u.is_super_admin IS NOT TRUE
           LIMIT 1`,
         [email, organizationId],
@@ -144,6 +144,24 @@ export function createPgWorkStore(db: Pool): WorkStore {
         `UPDATE work_tasks SET ${s.sql}, revision = revision + 1, updated_at = now()
           WHERE id = $1 AND organization_id = $2 AND revision = $3 RETURNING *`,
         [id, organizationId, expectedRevision, ...s.values]
+      );
+    },
+    async listOrphanTasks(organizationId, limit) {
+      const { rows } = await db.query(
+        `SELECT t.id, t.title, t.workflow_key, t.status, t.updated_at, t.owner_id, u.full_name AS owner_name, (u.id IS NULL OR u.deleted_at IS NOT NULL) AS owner_withdrawn
+           FROM work_tasks t LEFT JOIN users u ON u.id = t.owner_id
+          WHERE t.organization_id = $1 AND (u.id IS NULL OR u.is_active = false OR u.deleted_at IS NOT NULL)
+          ORDER BY t.updated_at DESC, t.id DESC LIMIT $2`,
+        [organizationId, limit],
+      );
+      return rows.map((r) => ({ ...r, updated_at: new Date(r.updated_at).toISOString() })) as OrphanTaskRow[];
+    },
+    async transferOwner(id, organizationId, fromOwnerId, toOwnerId, toDepartmentId) {
+      return one<WorkTaskRow>(
+        db,
+        `UPDATE work_tasks SET owner_id = $4, department_id = $5, revision = revision + 1, updated_at = now()
+          WHERE id = $1 AND organization_id = $2 AND owner_id = $3 RETURNING *`,
+        [id, organizationId, fromOwnerId, toOwnerId, toDepartmentId],
       );
     },
     async deleteTaskIfIdle(id, organizationId) {

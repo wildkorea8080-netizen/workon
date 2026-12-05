@@ -781,6 +781,40 @@ export async function removeTaskMember(ctx: WorkContext, actor: WorkActor, taskI
 }
 
 /**
+ * 작업 넘기기(2026-12-05) — 인사이동·퇴직 때 진행 중인 업무 작업의 주인을 같은 기관 동료에게 넘긴다.
+ * 주인만(보관된 작업은 못 넘김), 받는 사람은 함께 작업하기와 같은 '쓸 수 있는 직원'. 작업의 부서도 받는 사람 부서로 — 업무 현황이 지금 담당 부서로 센다.
+ * 넘긴 사람은 '보기만'으로 남는다(받는 사람이 뺄 수 있음). 받는 사람이 구성원이었으면 그 줄은 뺀다.
+ * 순서: 넘긴 사람을 구성원으로 먼저 넣고 → 주인을 조건부로 바꾸고(지금 주인일 때만) → 받는 사람의 구성원 줄을 뺀다.
+ * 주인 바꾸기가 실패하면 넣은 구성원 줄을 거둬, 어느 단계에서 멈춰도 넘긴 사람이 작업을 잃지 않는다.
+ */
+export async function transferTask(ctx: WorkContext, actor: WorkActor, taskId: string, input: { email: unknown }) {
+  const { task, access } = await loadTask(ctx, actor, taskId);
+  if (!access.isOwner) throw new WorkError('FORBIDDEN', '작업을 만든 사람만 넘길 수 있습니다.', 403);
+  if (!access.manageMembers) throw new WorkError('INVALID_INPUT', '보관된 작업은 넘길 수 없습니다.', 409);
+  const email = typeof input.email === 'string' ? input.email.trim().toLowerCase() : '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new WorkError('INVALID_INPUT', '이메일을 바르게 적어 주세요.');
+  const to = await ctx.store.findOrgUserByEmail(email, task.organization_id);
+  if (!to || !to.department_id) throw new WorkError('INVALID_INPUT', '이 기관에서 쓰고 있는 직원의 이메일이 아닙니다.');
+  if (to.id === task.owner_id) throw new WorkError('INVALID_INPUT', '이미 이 작업을 만든 사람입니다.');
+  const before = (await ctx.store.getMembers(task.id)).find((m) => m.user_id === actor.userId);
+  if (!before) await ctx.store.addMember(task.id, task.organization_id, actor.userId, 'viewer', to.id);
+  const moved = await ctx.store.transferOwner(task.id, task.organization_id, actor.userId, to.id, to.department_id);
+  if (!moved) {
+    if (!before) await ctx.store.removeMember(task.id, task.organization_id, actor.userId);
+    throw new WorkError('VERSION_CONFLICT', '그 사이 작업이 바뀌었습니다. 새로 고쳐 다시 시도해 주세요.', 409);
+  }
+  await ctx.store.removeMember(task.id, task.organization_id, to.id);
+  await ctx.store.insertEvent({
+    organizationId: task.organization_id,
+    taskId: task.id,
+    actorId: actor.userId,
+    type: 'task.owner_changed',
+    details: { from: actor.userId, to: to.id, from_department: task.department_id, to_department: to.department_id },
+  });
+  return { transferred: true };
+}
+
+/**
  * 작업 지우기(2026-12-05) — 만든 사람만, 처리 중이 아닐 때만. 되돌릴 수 없다.
  * 순서는 사용자 탈퇴와 같다: 저장소 경로를 먼저 모으고 → 작업 행을 지우고(판·원자료·결과물·실행·확인 사항·사건이 연쇄 삭제) → 저장소 원본을 지운다.
  * 행을 지우기 전에 원본을 지우면, 행 삭제가 실패했을 때 기록만 남고 파일이 사라진다.

@@ -163,9 +163,9 @@ describe('원본 확인', () => {
     expect(readFileSync('src/lib/work/server.ts', 'utf8')).toContain('managesWholeOrganization: scope.managesWholeOrganization === true');
   });
 
-  it('바꾸는 함수 여섯은 requireWholeOrgWorkAdmin, 보는 함수 셋은 requireWorkAdmin', () => {
+  it('바꾸는 함수 여섯과 떠난 직원 작업 둘(2026-12-05)은 requireWholeOrgWorkAdmin, 보는 함수 셋은 requireWorkAdmin', () => {
     const src = readFileSync('src/lib/work/admin.ts', 'utf8');
-    expect(src.match(/^  requireWholeOrgWorkAdmin\(actor\);$/gm)).toHaveLength(6);
+    expect(src.match(/^  requireWholeOrgWorkAdmin\(actor\);$/gm)).toHaveLength(8);
     expect(src.match(/^  requireWorkAdmin\(actor\);$/gm)).toHaveLength(4); // 목록 둘·현황 + requireWholeOrgWorkAdmin 안
   });
 

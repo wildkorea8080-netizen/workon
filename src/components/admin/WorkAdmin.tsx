@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { emptyListText } from '@/lib/ok-json';
+import WorkOrphans from './WorkOrphans';
 
 /**
  * 기관 관리자 — 업무 관리. 업무 비서 켜고 끄기 · 기관 업무 양식(등록·시험 생성·한글 확인 기록·사용 중지) · 업무 현황(숫자만).
@@ -233,6 +234,9 @@ export default function WorkAdmin() {
           </table>
         )}
       </section>
+
+      {/* 떠난 직원의 작업 넘기기 — 기관 전체 관리자만(서버가 다시 본다) */}
+      {canManage && !unread.templates && <WorkOrphans />}
     </div>
   );
 }
