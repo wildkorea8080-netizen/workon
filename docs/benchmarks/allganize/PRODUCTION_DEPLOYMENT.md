@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-05: 서버 함수 서울(icn1)·말풍선 id·조문 번호 — 마이그레이션 없음
+
+- 무엇: ① 서버 함수를 DB(서울 ap-northeast-2)와 같은 서울(`vercel.json` `"regions": ["icn1"]`)로. 기본 지역 미국 동부(iad1)에서 DB를 읽을 때마다 태평양을 오가 업무 작업 상세 열기 4~5초·작업 목록 1.5초였다(12-04 운영 점검에서 찾음) ② '답변 다시 받기'·'다듬기' 뒤 질문 말풍선에 답이 보이던 말풍선 id 겹침(`localMessageId`) ③ 기본 앱 '법령 근거 조사'의 조문 번호 칸에 '제15조 제1항'·'제15조의2'·'제15조(목적)'을 적으면 앞 조회를 돈 뒤 멈추던 것(`lookupArticleNumber`가 조 번호만 남김 — 가지 조문은 법령 조회가 같은 조 번호로 함께 돌려줌, 이 PC에서 실제 법령 API로 확인). `tests/batch-0384~0386.test.ts`(0386은 기본 입력형 앱 25개 전부를 보기 입력으로 실행기에 끝까지 태움)
+- 배포: `f6c2558`(코드)·`df1df11`(문서) — 가지 Preview Ready(함수 icn1 확인) 뒤 `main` 푸시 → `dpl_6xQLdDspDyhuc9dwwHQ6DY3ZgeDU`(production Ready). 되돌릴 곳은 `dpl_4HoM5wTtgdDbDZts5C71vb6Wuxvq`
+- 배포 전: 적용할 마이그레이션 없음, 시험 DB 다시 만든 뒤 `db:drift` 어긋남 없음, 타입 검사·전체 시험 통과
+- 배포 뒤: 로그인 없는 `POST /api/chat` 401·`/login` 200, 응답 머리 `X-Vercel-Id`가 `icn1::icn1`, DB를 읽는 공개 끝점 0.2~0.3초. 업무 작업자(`/api/work/worker`)·앱 예약 실행기 200(심장 박동·pg_net 200), 최근 60분 critical·error 없음
+- 못 본 것: 로그인이 필요한 업무 작업 상세·대화 목록의 실제 시간(앱 안 브라우저가 로그아웃 상태) — 다음 로그인 때 재 본다
+
 ## 2026-12-04(저녁): 대화 화면 기능 운영 점검 — 배포 없음
 
 - 사용자 승인('누르고 확인하기'), 첫 기관·보고서 초안 작성 비서, 시험 대화 하나(20:14~20:20 KST).
