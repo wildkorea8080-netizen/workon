@@ -1,7 +1,7 @@
 // src/lib/work/store/pg.ts
 import type { Pool, PoolClient } from 'pg';
 import { mapDbError } from './errors';
-import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow, WorkUserLabel, OrphanTaskRow } from './types';
+import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow, WorkUserLabel, OrphanTaskRow, FailedRunRow } from './types';
 import type {
   WorkArtifactRow,
   WorkDocumentVersionRow,
@@ -133,6 +133,10 @@ export function createPgWorkStore(db: Pool): WorkStore {
         params.push(q.titlePattern);
         // LIKE의 기본 이스케이프 글자는 '\' — fileNamePattern이 `%`·`_`·`\`를 그것으로 막았다
         where += ` AND t.title ILIKE $${params.length}`;
+      }
+      if (q.dueOnOrBefore) {
+        params.push(q.dueOnOrBefore);
+        where += ` AND t.due_date <= $${params.length}::date`;
       }
       if (q.before) {
         params.push(q.before.updatedAt, q.before.id);
@@ -400,9 +404,10 @@ export function createPgWorkStore(db: Pool): WorkStore {
     async updateTemplateVersion(id, organizationId, patch) {
       return one<TemplateVersionRow>(
         db,
-        `UPDATE work_template_versions SET status = COALESCE($3, status), verification = CASE WHEN $4::jsonb IS NULL THEN verification ELSE $4::jsonb END, updated_at = now()
+        `UPDATE work_template_versions SET status = COALESCE($3, status), verification = CASE WHEN $4::jsonb IS NULL THEN verification ELSE $4::jsonb END,
+                manifest = CASE WHEN $5::jsonb IS NULL THEN manifest ELSE $5::jsonb END, updated_at = now()
          WHERE id = $1 AND organization_id = $2 RETURNING *`,
-        [id, organizationId, patch.status ?? null, patch.verification ? JSON.stringify(patch.verification) : null]
+        [id, organizationId, patch.status ?? null, patch.verification ? JSON.stringify(patch.verification) : null, patch.manifest ? JSON.stringify(patch.manifest) : null]
       );
     },
     async upsertOrgSettings(organizationId, s) {
@@ -466,6 +471,21 @@ export function createPgWorkStore(db: Pool): WorkStore {
         [organizationId, sinceIso, departmentIds]
       );
       return rows as WorkStatsRow[];
+    },
+    async listFailedRuns(organizationId, sinceIso, departmentIds, limit) {
+      const { rows } = await db.query(
+        `SELECT r.id, r.finished_at, r.operation, r.error->>'code' AS error_code, r.error->>'safeMessage' AS error_message,
+                t.workflow_key, d.name AS department_name, u.full_name AS requester_name
+           FROM work_runs r
+           JOIN work_tasks t ON t.id = r.task_id AND t.organization_id = r.organization_id
+           LEFT JOIN departments d ON d.id = t.department_id
+           LEFT JOIN users u ON u.id = r.requested_by
+          WHERE r.organization_id = $1 AND r.status = 'failed' AND r.finished_at >= $2
+            AND ($3::uuid[] IS NULL OR t.department_id = ANY($3::uuid[]))
+          ORDER BY r.finished_at DESC, r.id DESC LIMIT $4`,
+        [organizationId, sinceIso, departmentIds, limit]
+      );
+      return (rows as (Omit<FailedRunRow, 'finished_at'> & { finished_at: Date | string })[]).map((r) => ({ ...r, finished_at: r.finished_at instanceof Date ? r.finished_at.toISOString() : String(r.finished_at) }));
     },
     async listTemplateVersions(organizationId) {
       const { rows } = await db.query(

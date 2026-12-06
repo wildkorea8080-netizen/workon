@@ -87,10 +87,34 @@ export interface TraceRow {
   table: string;
   /** 추출 표(cells)의 1부터 행 번호 — 시트 행 번호가 아니다 */
   extractedRow: number;
+  /** (2026-12-06) 원본 칸 주소('예산!C5', CSV는 'C5') — 표의 원래 자리(origin)를 아는 엑셀·CSV만, 모르면 없음(지어내지 않는다) */
+  cell?: string;
   rawValue: number;
   unit: string | null;
   value: number;
 }
+
+/** 엑셀 열 글자(1 → A, 27 → AA) */
+export function columnLetters(n: number): string {
+  let out = '';
+  for (let x = n; x > 0; x = Math.floor((x - 1) / 26)) out = String.fromCharCode(65 + ((x - 1) % 26)) + out;
+  return out;
+}
+
+/**
+ * 원본 칸 주소 — 추출 표의 1부터 행(row)·0부터 열(col)을 표의 원래 자리(origin)로 옮긴다. 열을 모르면 행만('예산!5행').
+ * origin이 없는 표(옛 읽은 내용·한글·PDF)는 null — 주소를 지어내지 않는다. 시트 이름에 띄어쓰기·기호가 있으면 엑셀처럼 작은따옴표로 감싼다
+ */
+export function sourceCellAddress(t: { origin?: { sheet: string | null; row: number; col: number } }, row: number, col: number | null): string | null {
+  if (!t.origin || !Number.isInteger(row) || row < 1) return null;
+  const sheet = t.origin.sheet;
+  const prefix = sheet ? `${/^[A-Za-z0-9_가-힣]+$/.test(sheet) ? sheet : `'${sheet.replace(/'/g, "''")}'`}!` : '';
+  const sheetRow = t.origin.row + row;
+  if (col === null || col < 0) return `${prefix}${sheetRow}행`;
+  return `${prefix}${columnLetters(t.origin.col + col + 1)}${sheetRow}`;
+}
+
+const withCell = (cell: string | null) => (cell ? { cell } : {});
 
 export interface CollectionReviewItem {
   severity: 'blocking' | 'warning' | 'info';
@@ -107,8 +131,8 @@ export interface CollectionResult {
   provisional: boolean;
   sources: CollectionSourceReport[];
   trace: TraceRow[];
-  skippedRows: { sourceName: string; table: string; row: number; text: string; reason: string }[];
-  unreadable: { sourceName: string; table: string; row: number; column: string; text: string }[];
+  skippedRows: { sourceName: string; table: string; row: number; text: string; reason: string; cell?: string }[];
+  unreadable: { sourceName: string; table: string; row: number; column: string; text: string; cell?: string }[];
   review: CollectionReviewItem[];
   decisions: CollectionDecisions;
 }
@@ -293,8 +317,16 @@ export function aggregateCollection(input: {
       report.status = 'no_table';
       continue;
     }
-    for (const s of stacked.lineage.skippedRows) skippedRows.push({ sourceName: src.name, table: s.table, row: s.row, text: s.text, reason: s.reason });
-    for (const u of stacked.lineage.unreadable) unreadable.push({ sourceName: src.name, table: u.table, row: u.row, column: u.column, text: u.text });
+    const at = (row: number, col: number | null) => sourceCellAddress(best!.t, row, col);
+    // 읽지 못한 칸의 열 — 바꾼 이름(항목)이면 원래 열로 되짚는다
+    const colOf = (name: string) => {
+      const field = [...best.map.entries()].find(([f]) => name === f || name.startsWith(`${f}(`));
+      if (field) return field[1];
+      const i = best.t.columns.indexOf(name);
+      return i >= 0 ? i : null;
+    };
+    for (const s of stacked.lineage.skippedRows) skippedRows.push({ sourceName: src.name, table: s.table, row: s.row, text: s.text, reason: s.reason, ...withCell(at(s.row, null)) });
+    for (const u of stacked.lineage.unreadable) unreadable.push({ sourceName: src.name, table: u.table, row: u.row, column: u.column, text: u.text, ...withCell(at(u.row, colOf(u.column))) });
     report.rowsUsed = stacked.rows.length;
     const values: Record<string, number | null> = {};
     for (const f of measured) {
@@ -326,7 +358,8 @@ export function aggregateCollection(input: {
           if (col.unit !== outUnit) conversions.add(`${src.name} '${f.name}' ${col.unit} → ${outUnit}`);
         }
         parts.push(conv);
-        trace.push({ department: dept.name, field: f.name, sourceId: src.id, sourceName: src.name, table: best.t.id, extractedRow: r.row, rawValue: v, unit: col.unit, value: conv });
+        const fieldCol = best.map.get(f.name);
+        trace.push({ department: dept.name, field: f.name, sourceId: src.id, sourceName: src.name, table: best.t.id, extractedRow: r.row, rawValue: v, unit: col.unit, value: conv, ...withCell(at(r.row, fieldCol ?? null)) });
       }
       if (f.kind === 'money' && !col.unit) {
         values[f.name] = null;

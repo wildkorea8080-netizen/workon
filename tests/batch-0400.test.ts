@@ -21,7 +21,7 @@ describe('내 작업함 제목 찾기 — 화면·라우트', () => {
   it('찾기 칸이 q로 묻고 라우트가 서비스로 넘긴다', () => {
     const page = readFileSync(path.join(root, 'src/app/tasks/page.tsx'), 'utf8');
     expect(page).toContain("q.set('q', query)");
-    expect(page).toContain('[status, query]');
+    expect(page).toContain('[status, query, dueSoon]');
     const route = readFileSync(path.join(root, 'src/app/api/work/tasks/route.ts'), 'utf8');
     expect(route).toContain("q: sp.get('q')");
   });

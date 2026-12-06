@@ -20,9 +20,9 @@ function fakeDb(results: Record<string, unknown>) {
   const calls: Record<string, unknown[][]> = {};
   const chain = (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const n of ['select', 'eq', 'gte', 'limit', 'in', 'is']) q[n] = (...args: unknown[]) => { (calls[`${table}.${n}`] ??= []).push(args); return q; };
-    // (2026-12-05) 검토할 업무 작업 — 정하지 않은 표는 빈 결과
-    q.then = (res: (v: unknown) => void) => res(results[table] ?? (table === 'work_task_members' ? { data: [], error: null } : undefined));
+    for (const n of ['select', 'eq', 'gte', 'limit', 'in', 'is', 'lte', 'not', 'order']) q[n] = (...args: unknown[]) => { (calls[`${table}.${n}`] ??= []).push(args); return q; };
+    // (2026-12-05) 검토할 업무 작업·(2026-12-06) 기한이 다가온 업무 작업 — 정하지 않은 표는 빈 결과
+    q.then = (res: (v: unknown) => void) => res(results[table] ?? (table === 'work_task_members' || table === 'work_tasks' ? { data: [], error: null } : undefined));
     return q;
   };
   return { db: { from: (t: string) => chain(t) }, calls };

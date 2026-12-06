@@ -59,16 +59,16 @@ export async function buildCollectionWorkbook(input: { title: string; period: st
   for (const d of r.departments.filter((x) => x.status === 'missing')) st.addRow(['', t(d.name), '', t('미제출'), '', '', '']);
   st.columns.forEach((c) => (c.width = 24));
 
-  // 원본 대응 — 추출 표의 행 번호(시트 셀 주소를 지어내지 않는다)
+  // 원본 대응 — 추출 표의 행 번호와 (엑셀·CSV면) 원본 칸 주소. 원래 자리를 모르는 표는 주소를 지어내지 않고 비운다(2026-12-06)
   const tr = wb.addWorksheet('원본 대응');
-  tr.addRow(['부서', '항목', '원자료', '표', '추출 표 행', '원본 값', '원본 단위', `환산 값`]).font = { bold: true };
-  for (const x of r.trace) tr.addRow([t(x.department), t(x.field), t(x.sourceName), t(x.table), x.extractedRow, x.rawValue, t(x.unit ?? ''), x.value]);
+  tr.addRow(['부서', '항목', '원자료', '표', '추출 표 행', '원본 칸', '원본 값', '원본 단위', `환산 값`]).font = { bold: true };
+  for (const x of r.trace) tr.addRow([t(x.department), t(x.field), t(x.sourceName), t(x.table), x.extractedRow, t(x.cell ?? ''), x.rawValue, t(x.unit ?? ''), x.value]);
   tr.addRow([]);
   tr.addRow([t('뺀 행(합계·소계 등)')]).font = { bold: true };
-  for (const s of r.skippedRows) tr.addRow(['', '', t(s.sourceName), t(s.table), s.row, t(s.text), t(s.reason), '']);
+  for (const s of r.skippedRows) tr.addRow(['', '', t(s.sourceName), t(s.table), s.row, t(s.cell ?? ''), t(s.text), t(s.reason), '']);
   if (r.unreadable.length) {
     tr.addRow([t('숫자로 읽지 못한 칸(더하지 않음 — 0 아님)')]).font = { bold: true };
-    for (const u of r.unreadable) tr.addRow(['', t(u.column), t(u.sourceName), t(u.table), u.row, t(u.text), '', '']);
+    for (const u of r.unreadable) tr.addRow(['', t(u.column), t(u.sourceName), t(u.table), u.row, t(u.cell ?? ''), t(u.text), '', '']);
   }
   tr.columns.forEach((c) => (c.width = 18));
 

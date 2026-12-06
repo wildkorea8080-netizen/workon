@@ -60,6 +60,7 @@ export const API_ROUTES: readonly string[] = [
   'admin/shared-conversations/switch',
   'admin/usage-summary',
   'admin/work-installations',
+  'admin/work-failed-runs',
   'admin/work-orphans',
   'admin/work-orphans/[id]',
   'admin/work-overview',

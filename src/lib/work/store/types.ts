@@ -68,6 +68,8 @@ export interface TaskListQuery {
   workflowKey?: string;
   /** 제목에 든 글(ILIKE 꼴 — `%`·`_`·`\`는 이미 막은 것) */
   titlePattern?: string;
+  /** 이 날(YYYY-MM-DD, 포함)까지가 기한인 작업만 — 기한 없는 작업은 빠진다(2026-12-06) */
+  dueOnOrBefore?: string;
   limit: number;
   /** updated_at|id 커서(이전 쪽의 마지막 행) */
   before?: { updatedAt: string; id: string } | null;
@@ -193,6 +195,18 @@ export interface WorkStatsRow {
   top_error: string | null;
 }
 
+/** (2026-12-06) 관리자 '최근 실패한 업무 실행' — 작업 제목·원자료·결과 글 없이 업무·단계·안전한 오류 문구·부서·요청자 이름만 */
+export interface FailedRunRow {
+  id: string;
+  finished_at: string;
+  operation: string;
+  error_code: string | null;
+  error_message: string | null;
+  workflow_key: string;
+  department_name: string | null;
+  requester_name: string | null;
+}
+
 export interface UsageRecord {
   departmentId: string;
   userId: string;
@@ -279,7 +293,7 @@ export interface WorkStore {
   listTemplateVersions(organizationId: string): Promise<TemplateVersionRow[]>;
   /** 관리자 — 이 기관 양식 전부(사용 중지 포함) */
   listOrgTemplatesAdmin(organizationId: string): Promise<TemplateVersionRow[]>;
-  updateTemplateVersion(id: string, organizationId: string, patch: Partial<Pick<TemplateVersionRow, 'status' | 'verification'>>): Promise<TemplateVersionRow | null>;
+  updateTemplateVersion(id: string, organizationId: string, patch: Partial<Pick<TemplateVersionRow, 'status' | 'verification' | 'manifest'>>): Promise<TemplateVersionRow | null>;
   /** 기관 스위치(슈퍼관리자) */
   upsertOrgSettings(organizationId: string, s: { homeEnabled: boolean; newTasksEnabled: boolean; updatedBy: string | null }): Promise<OrgWorkSettings>;
   listInstallations(organizationId: string): Promise<WorkflowInstallationRow[]>;
@@ -292,6 +306,8 @@ export interface WorkStore {
   listOrgAgentTemplates(organizationId: string): Promise<{ id: string; name: string; file_name: string; storage_path: string; agent_name: string }[]>;
   /** `departmentIds`가 null이면 기관 전체, 배열이면 그 부서들의 작업만(빈 배열이면 아무것도 없음) */
   workStats(organizationId: string, sinceIso: string, departmentIds?: string[] | null): Promise<WorkStatsRow[]>;
+  /** 최근 실패한 실행(끝난 때 늦은 순, limit개) — departmentIds가 있으면 그 부서들의 작업만 */
+  listFailedRuns(organizationId: string, sinceIso: string, departmentIds: string[] | null, limit: number): Promise<FailedRunRow[]>;
 
   // AI 수정 후보
   insertProposal(p: Omit<ProposalRow, 'id' | 'created_at' | 'proposal' | 'applied_version_id' | 'status' | 'run_id'>): Promise<ProposalRow>;

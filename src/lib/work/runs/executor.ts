@@ -7,6 +7,9 @@ import { workModelOptions } from '../app-binding';
 import type { WorkContext } from '../context';
 import { WorkError, type DocumentField, type WorkRunRow, type WorkTaskRow, type WorkRunError } from '../types';
 import { taskAccess } from '../access';
+import { applySlotLabels } from '../template-labels';
+import { estimateRunCostKrw } from '@/lib/usage-reservation';
+import { DEFAULT_COST_CAP_KRW } from '../workflows/currentize/limits';
 import { definitionFor, getWorkflowImpl, applyPrefill } from '../workflows';
 import { checkForm, formFacts } from '../workflows/form';
 import { fieldsFromSlots, mergeGenerated, normalizeStoredFields } from '../documents/fields';
@@ -41,7 +44,7 @@ import type { CurrentizeContent } from '../workflows/currentize/plan';
  *  - 실패는 안전한 문구만 남긴다(원문·키·서명 주소 없음). 일시 장애(모델·저장소)는 다시 시도, 입력 문제는 바로 실패
  */
 export const LEASE_SECONDS = 120;
-const RETRYABLE: ReadonlySet<string> = new Set(['LLM_UNAVAILABLE', 'STORAGE_FAILED', 'LLM_INVALID_OUTPUT', 'SOURCE_UNAVAILABLE']);
+const RETRYABLE: ReadonlySet<string> = new Set(['LLM_UNAVAILABLE', 'STORAGE_FAILED', 'LLM_INVALID_OUTPUT', 'SOURCE_UNAVAILABLE', 'USAGE_RESERVED']);
 
 class LeaseLost extends Error {}
 
@@ -89,15 +92,32 @@ export async function processRun(ctx: WorkContext, run: WorkRunRow, workerId: st
     return out;
   };
 
+  let reservation: { id: string; departmentId: string } | null = null;
   try {
     await guardRun(ctx, run);
     const task = await ctx.store.getTask(run.task_id, org);
     if (!task) throw new WorkError('NOT_FOUND', '작업을 찾을 수 없습니다.', 404);
 
+    // (A26) 모델을 부르는 실행은 시작 전에 많으면 쓸 금액을 예약하고, 한도 확인은 자기 예약을 빼고 본다
+    let runCtx = ctx;
+    if ((run.operation === 'generate' || run.operation === 'revise') && ctx.reserveUsage) {
+      const amountKrw = await estimateWorkRunKrw(ctx, run, task);
+      const got = await ctx.reserveUsage(task.department_id, task.owner_id, amountKrw);
+      if (!got.ok) {
+        const waitable = got.reservedKrw > 0 && got.amountKrw <= got.leftKrw + got.reservedKrw;
+        throw new WorkError(waitable ? 'USAGE_RESERVED' : 'USAGE_LIMIT', workReservationMessage(got), 429, waitable ? undefined : { retryable: false });
+      }
+      if (got.id) {
+        reservation = { id: got.id, departmentId: task.department_id };
+        const excludeReservationId = got.id;
+        runCtx = { ...ctx, checkLimit: (d, u) => ctx.checkLimit(d, u, { excludeReservationId }) };
+      }
+    }
+
     let result: Record<string, unknown>;
-    if (run.operation === 'generate') result = await opGenerate(ctx, run, task, step);
-    else if (run.operation === 'package') result = await opPackage(ctx, run, task, step);
-    else if (run.operation === 'revise') result = await opRevise(ctx, run, task, step);
+    if (run.operation === 'generate') result = await opGenerate(runCtx, run, task, step);
+    else if (run.operation === 'package') result = await opPackage(runCtx, run, task, step);
+    else if (run.operation === 'revise') result = await opRevise(runCtx, run, task, step);
     else throw new WorkError('INVALID_INPUT', `지원하지 않는 실행입니다: ${run.operation}`);
 
     const finish = await ctx.store.finishRun(run.id, workerId, 'succeeded', null, result, 0);
@@ -128,7 +148,35 @@ export async function processRun(ctx: WorkContext, run: WorkRunRow, workerId: st
       await ctx.store.insertEvent({ organizationId: org, taskId: run.task_id, actorId: run.requested_by, type: `run.${run.operation}.failed`, details: { run_id: run.id, code: err.code } });
     }
     return { runId: run.id, finish, error: err };
+  } finally {
+    // 끝났든 실패했든 예약을 푼다(못 풀어도 기한 10분이 지나면 세지 않는다)
+    if (reservation && ctx.releaseUsage) await ctx.releaseUsage(reservation.id, reservation.departmentId);
   }
+}
+
+/**
+ * 업무 실행이 많으면 쓸 금액(원) — 넉넉히. 초안 만들기는 원자료 글이 입력에 실리는 모델 호출 몇 번(WORK_RESERVE_GENERATE),
+ * AI 수정은 한 번(WORK_RESERVE_REVISE), 현행화를 쓰는 업무는 현행화 원가 상한과 견줘 큰 쪽. 실제 사용은 사용 기록으로 센다
+ */
+export const WORK_RESERVE_GENERATE = { calls: 3, baseChars: 40_000 };
+export const WORK_RESERVE_REVISE = { calls: 1, baseChars: 30_000 };
+
+export async function estimateWorkRunKrw(ctx: WorkContext, run: WorkRunRow, task: WorkTaskRow): Promise<number> {
+  const modelId = await ctx.resolveModel(task.department_id, null);
+  const shape = run.operation === 'revise' ? WORK_RESERVE_REVISE : WORK_RESERVE_GENERATE;
+  const base = estimateRunCostKrw({ modelId, ...shape });
+  const currentize = run.operation === 'generate' && getWorkflowImpl(task.workflow_key)?.usesCurrentizeWhenPrior ? ctx.costCapKrw ?? DEFAULT_COST_CAP_KRW : 0;
+  return Math.max(base, currentize);
+}
+
+const RESERVE_SCOPE_LABEL = { department: '부서의 이번 달 남은 한도', user: '이번 달 개인 남은 한도', organization: '연간 계약의 남은 금액' } as const;
+
+export function workReservationMessage(r: { scope: 'department' | 'user' | 'organization'; amountKrw: number; leftKrw: number; reservedKrw: number }): string {
+  const won = (n: number) => `${Math.round(n).toLocaleString()}원`;
+  const others = r.reservedKrw > 0 ? `(실행 중인 다른 작업·앱이 예약한 ${won(r.reservedKrw)}을 빼고)` : '';
+  return `이 업무 실행은 많으면 약 ${won(r.amountKrw)}이 들 수 있는데 ${RESERVE_SCOPE_LABEL[r.scope]}가 ${won(r.leftKrw)}${others}이라 도중에 멈추지 않도록 시작하지 않았습니다. `
+    + (r.reservedKrw > 0 ? '실행 중인 다른 작업이 끝난 뒤 다시 시도하거나 ' : '')
+    + '관리자에게 한도 조정을 요청하세요.';
 }
 
 interface Prepared extends Record<string, unknown> {
@@ -157,7 +205,8 @@ async function prepareFields(ctx: WorkContext, task: WorkTaskRow): Promise<Prepa
   const bytes = await loadTemplateBytes(ctx.files, tv);
   const read = await readFillableTemplate(bytes, tv.file_name);
 
-  let fields = fieldsFromSlots(read.slots, impl.requiredFieldLabels);
+  // 기관 전체 관리자가 정한 칸 이름(2026-12-06, manifest.labels) — 업무가 꼭 쓰는 칸 이름과 맞추게
+  let fields = fieldsFromSlots(applySlotLabels(read.slots, tv.manifest), impl.requiredFieldLabels);
   if (task.current_document_version_id) {
     const cur = await ctx.store.getVersion(task.current_document_version_id, task.organization_id);
     // 같은 양식 판이면 지금 판의 칸(직원 수정·잠금)을 이어 받는다

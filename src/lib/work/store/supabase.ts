@@ -5,7 +5,7 @@ import { reportUsageLogFailure } from '@/lib/usage-log-failure';
 import { mapDbError } from './errors';
 import { WorkError } from '../types';
 import { ACTOR_SCOPE_UNAVAILABLE_MESSAGE } from '@/lib/actor-scope';
-import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow } from './types';
+import type { WorkStore, TemplateVersionRow, RunStepRow, ProposalRow, WorkflowInstallationRow, LegacyFileRow, WorkStatsRow, FailedRunRow } from './types';
 import type {
   WorkArtifactRow,
   WorkDocumentVersionRow,
@@ -121,6 +121,7 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
       if (q.status?.length) query = query.in('status', q.status);
       if (q.workflowKey) query = query.eq('workflow_key', q.workflowKey);
       if (q.titlePattern) query = query.ilike('title', q.titlePattern);
+      if (q.dueOnOrBefore) query = query.lte('due_date', q.dueOnOrBefore);
       if (q.before) query = query.or(`updated_at.lt.${q.before.updatedAt},and(updated_at.eq.${q.before.updatedAt},id.lt.${q.before.id})`);
       const { data, error } = await query.order('updated_at', { ascending: false }).order('id', { ascending: false }).limit(q.limit);
       if (error) fail(error);
@@ -537,6 +538,7 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
       const upd: Record<string, unknown> = { updated_at: new Date().toISOString() };
       if (patch.status) upd.status = patch.status;
       if (patch.verification) upd.verification = patch.verification;
+      if (patch.manifest) upd.manifest = patch.manifest;
       const { data, error } = await db.from('work_template_versions').update(upd).eq('id', id).eq('organization_id', organizationId).select('*').maybeSingle();
       if (error) fail(error);
       return (data as TemplateVersionRow) ?? null;
@@ -592,6 +594,48 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
         .limit(100);
       if (error) fail(error);
       return ((data ?? []) as unknown as { id: string; name: string; file_name: string; storage_path: string; agents: { name: string } }[]).map((r) => ({ id: r.id, name: r.name, file_name: r.file_name, storage_path: r.storage_path, agent_name: r.agents.name }));
+    },
+    async listFailedRuns(organizationId, sinceIso, departmentIds, limit) {
+      if (departmentIds && departmentIds.length === 0) return [];
+      // 실행 ↔ 작업은 겹 외래 키라 끼워 넣기를 쓰지 않는다 — 최근 실패 실행을 넉넉히 읽고, 작업·부서·사람을 따로 읽어 맞춘다
+      const { data: runs, error } = await db
+        .from('work_runs')
+        .select('id, task_id, operation, error, finished_at, requested_by')
+        .eq('organization_id', organizationId).eq('status', 'failed').gte('finished_at', sinceIso)
+        .order('finished_at', { ascending: false }).order('id', { ascending: false })
+        .limit(Math.min(1000, limit * 5));
+      if (error) fail(error);
+      type Run = { id: string; task_id: string; operation: string; error: { code?: string; safeMessage?: string } | null; finished_at: string; requested_by: string | null };
+      const list = (runs ?? []) as Run[];
+      if (list.length === 0) return [];
+      const taskIds = [...new Set(list.map((r) => r.task_id))];
+      const tasks = new Map<string, { workflow_key: string; department_id: string }>();
+      for (let i = 0; i < taskIds.length; i += 100) {
+        const { data, error: e } = await db.from('work_tasks').select('id, workflow_key, department_id').eq('organization_id', organizationId).in('id', taskIds.slice(i, i + 100));
+        if (e) fail(e);
+        for (const t of (data ?? []) as { id: string; workflow_key: string; department_id: string }[]) tasks.set(t.id, t);
+      }
+      const scope = departmentIds ? new Set(departmentIds) : null;
+      const kept = list.filter((r) => { const t = tasks.get(r.task_id); return t && (!scope || scope.has(t.department_id)); }).slice(0, limit);
+      const deptIds = [...new Set(kept.map((r) => tasks.get(r.task_id)!.department_id))];
+      const userIds = [...new Set(kept.map((r) => r.requested_by).filter((v): v is string => Boolean(v)))];
+      const [depts, users] = await Promise.all([
+        deptIds.length ? db.from('departments').select('id, name').in('id', deptIds) : Promise.resolve({ data: [], error: null }),
+        userIds.length ? db.from('users').select('id, full_name').in('id', userIds) : Promise.resolve({ data: [], error: null }),
+      ]);
+      if (depts.error) fail(depts.error);
+      if (users.error) fail(users.error);
+      const deptName = new Map(((depts.data ?? []) as { id: string; name: string }[]).map((d) => [d.id, d.name]));
+      const userName = new Map(((users.data ?? []) as { id: string; full_name: string | null }[]).map((u) => [u.id, u.full_name]));
+      return kept.map((r) => {
+        const t = tasks.get(r.task_id)!;
+        return {
+          id: r.id, finished_at: r.finished_at, operation: r.operation,
+          error_code: r.error?.code ?? null, error_message: r.error?.safeMessage ?? null,
+          workflow_key: t.workflow_key, department_name: deptName.get(t.department_id) ?? null,
+          requester_name: r.requested_by ? userName.get(r.requested_by) ?? null : null,
+        };
+      });
     },
     async workStats(organizationId, sinceIso, departmentIds = null) {
       // 관리 범위가 비었으면 볼 작업이 없다

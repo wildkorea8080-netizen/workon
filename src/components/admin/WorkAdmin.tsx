@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { emptyListText } from '@/lib/ok-json';
 import WorkOrphans from './WorkOrphans';
+import WorkFailedRuns from './WorkFailedRuns';
 
 /**
  * 기관 관리자 — 업무 관리. 업무 비서 켜고 끄기 · 기관 업무 양식(등록·시험 생성·한글 확인 기록·사용 중지) · 업무 현황(숫자만).
@@ -17,7 +18,7 @@ interface AdminTemplate {
   source: string;
   status: string;
   label: string;
-  slots: { label: string; kind: string }[];
+  slots: { id: string; label: string; autoLabel: string; kind: string; hint: string | null }[];
   createdAt: string;
   fit: { key: string; name: string; missing: string[] }[];
 }
@@ -56,6 +57,9 @@ export default function WorkAdmin() {
   const [file, setFile] = useState<File | null>(null);
   const [attestFor, setAttestFor] = useState<string | null>(null);
   const [attestNote, setAttestNote] = useState('');
+  // 칸 이름 고치기(2026-12-06) — 고르고 있는 양식과 자리마다 적은 이름
+  const [labelsFor, setLabelsFor] = useState<string | null>(null);
+  const [labelDraft, setLabelDraft] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     const [i, t, o] = await Promise.all([call<Installation[]>('/api/admin/work-installations'), call<{ templates: AdminTemplate[]; chatTemplates: ChatTemplate[]; canManage?: boolean }>('/api/admin/work-templates'), call<Overview[]>('/api/admin/work-overview')]);
@@ -187,7 +191,40 @@ export default function WorkAdmin() {
                 <div className="mt-2 flex flex-wrap gap-3 text-xs">
                   <button disabled={busy} onClick={() => run(call(`/api/admin/work-templates/${t.id}`, json('PATCH', { action: 'test' })), '시험 생성을 다시 했습니다.')} className="text-ws-accent-text underline">시험 생성 다시</button>
                   {t.status === 'mapped' && <button disabled={busy} onClick={() => { setAttestFor(t.id); setAttestNote(''); }} className="text-ws-accent-text underline">한글에서 확인함 기록</button>}
+                  <button disabled={busy} onClick={() => { setLabelsFor(labelsFor === t.id ? null : t.id); setLabelDraft(Object.fromEntries(t.slots.map((s) => [s.id, s.label]))); }} className="text-ws-accent-text underline">칸 이름 고치기</button>
                   <button disabled={busy} onClick={() => run(call(`/api/admin/work-templates/${t.id}`, json('PATCH', { action: 'retire' })), '사용 중지했습니다. 이 양식으로 만든 작업은 그대로입니다.')} className="text-red-700 underline">사용 중지</button>
+                </div>
+              )}
+              {labelsFor === t.id && (
+                <div className="mt-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs">
+                  <p className="mb-2 text-gray-600">업무가 꼭 쓰는 칸(예: 제목·수신)과 이름을 맞추면 그 칸을 채웁니다. 비우면 자동으로 찾은 이름으로 돌아갑니다. 다음에 만드는 초안부터 쓰고, 파일은 바꾸지 않습니다.</p>
+                  <ul className="space-y-1.5">
+                    {t.slots.map((s) => (
+                      <li key={s.id} className="flex flex-wrap items-center gap-2">
+                        <span className="w-40 shrink-0 truncate text-gray-500" title={s.hint ?? s.autoLabel}>{s.autoLabel}</span>
+                        <span aria-hidden="true">→</span>
+                        <input
+                          value={labelDraft[s.id] ?? ''}
+                          onChange={(e) => setLabelDraft((d) => ({ ...d, [s.id]: e.target.value }))}
+                          maxLength={60}
+                          aria-label={`'${s.autoLabel}' 자리의 칸 이름`}
+                          className="min-w-[200px] flex-1 rounded border border-gray-300 bg-white px-2 py-1"
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      disabled={busy}
+                      onClick={() =>
+                        run(call(`/api/admin/work-templates/${t.id}`, json('PATCH', { action: 'labels', labels: labelDraft })), '칸 이름을 저장했습니다. 다음에 만드는 초안부터 씁니다.').then(() => setLabelsFor(null))
+                      }
+                      className="rounded bg-ws-accent px-2 py-1 text-white"
+                    >
+                      저장
+                    </button>
+                    <button disabled={busy} onClick={() => setLabelsFor(null)} className="text-gray-600 underline">그만두기</button>
+                  </div>
                 </div>
               )}
               {attestFor === t.id && (
@@ -234,6 +271,8 @@ export default function WorkAdmin() {
           </table>
         )}
       </section>
+
+      <WorkFailedRuns />
 
       {/* 떠난 직원의 작업 넘기기 — 기관 전체 관리자만(서버가 다시 본다) */}
       {canManage && !unread.templates && <WorkOrphans />}

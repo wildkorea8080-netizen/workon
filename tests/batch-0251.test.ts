@@ -44,6 +44,7 @@ describe('내 작업함', () => {
 
   it("못 읽은 것을 '해당하는 작업이 없습니다'로 보이지 않는다", () => {
     // 제목 찾기(2026-12-06)가 있으면 찾은 글을 넣은 문구 — 못 읽음은 그대로 emptyListText가 가른다
-    expect(tasks).toMatch(/emptyListText\(unread, query \? `[^`]+` : '해당하는 작업이 없습니다\.', '작업 목록을'\)/);
+    // 기한 임박(2026-12-06) 거르기의 문구도 같은 emptyListText 안에
+    expect(tasks).toMatch(/emptyListText\(unread, query \? `[^`]+` : dueSoon \? '[^']+' : '해당하는 작업이 없습니다\.', '작업 목록을'\)/);
   });
 });

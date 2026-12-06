@@ -21,6 +21,9 @@ interface Grid {
   merges: TableMerge[];
   /** 앞에 있던 한 칸짜리 제목 블록의 글. 이 표의 캡션 앞에 붙는다. */
   lead?: string;
+  /** 원래 격자에서 cells[0][0]의 자리(0부터) */
+  top: number;
+  left: number;
 }
 
 /** 제목·단위 줄로 볼 수 있는 글(숫자나 숫자처럼 생긴 글은 아니다). */
@@ -91,7 +94,7 @@ function splitBlocks(cells: Cell[][], merges: TableMerge[]): Grid[] {
       const cols = Math.min(m.cols, width - col);
       if (rows > 1 || cols > 1) shifted.push({ row, col, rows, cols });
     }
-    grids.push({ cells: block, merges: shifted });
+    grids.push({ cells: block, merges: shifted, top, left });
   }
 
   // 한 칸짜리 한 줄 블록('(단위: 천원)', 제목)은 표가 아니라 다음 표의 캡션이다.
@@ -287,16 +290,16 @@ export async function readXlsxTables(
 
     const blocks = splitBlocks(cells, merges);
     blocks.forEach((grid, i) => {
-      tables.push(
-        buildTable(
-          tables.length + 1,
-          i === 0 ? ws.name : `${ws.name} 표 ${i + 1}`,
-          grid.cells,
-          grid.merges,
-          captionFor(grid),
-          truncationOf(colsCut, rowsCut, i === blocks.length - 1)
-        )
+      const table = buildTable(
+        tables.length + 1,
+        i === 0 ? ws.name : `${ws.name} 표 ${i + 1}`,
+        grid.cells,
+        grid.merges,
+        captionFor(grid),
+        truncationOf(colsCut, rowsCut, i === blocks.length - 1)
       );
+      table.origin = { sheet: ws.name, row: grid.top, col: grid.left };
+      tables.push(table);
     });
   });
 
@@ -342,15 +345,17 @@ export function readCsvTables(bytes: Buffer): { tables: ExtractedTable[]; warnin
     .map((row) => Array.from({ length: width }, (_, c) => toCell(String(row[c] ?? ''))));
 
   const blocks = splitBlocks(cells, []);
-  const tables = blocks.map((grid, i) =>
-    buildTable(
+  const tables = blocks.map((grid, i) => {
+    const table = buildTable(
       i + 1,
       `표 ${i + 1}`,
       grid.cells,
       grid.merges,
       captionFor(grid),
       truncationOf(colsCut, rowsCut, i === blocks.length - 1)
-    )
-  );
+    );
+    table.origin = { sheet: null, row: grid.top, col: grid.left };
+    return table;
+  });
   return { tables, warnings };
 }

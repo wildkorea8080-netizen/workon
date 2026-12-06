@@ -34,7 +34,15 @@ export interface WorkContext {
   resolveModel(departmentId: string, requested?: string | null): Promise<string>;
   loadAppSnapshot?(actor: import('./types').WorkActor, agentId: string): Promise<import('./app-binding').WorkAppSnapshot>;
   /** 기관 정지·한도(usage-limit) */
-  checkLimit(departmentId: string, userId: string): Promise<{ allowed: boolean; message?: string }>;
+  checkLimit(departmentId: string, userId: string, opts?: { excludeReservationId?: string }): Promise<{ allowed: boolean; message?: string }>;
+  /**
+   * (2026-12-06 — A26) 모델을 부르는 실행을 시작하기 전에 많으면 쓸 금액을 금액 한도에 예약한다(입력형 앱 실행과 같은 usage_reservations).
+   * 없으면(시험 등) 예약하지 않는다. 금액 한도가 없거나 예약을 못 하면 `{ ok: true, id: null }`(열림)
+   */
+  reserveUsage?(departmentId: string, userId: string, amountKrw: number): Promise<
+    { ok: true; id: string | null } | { ok: false; scope: 'department' | 'user' | 'organization'; amountKrw: number; leftKrw: number; reservedKrw: number }
+  >;
+  releaseUsage?(id: string, departmentId: string): Promise<void>;
   log(p: { level: 'info' | 'warning' | 'error' | 'critical'; category: string; message: string; details?: Record<string, unknown> }): Promise<void>;
   now(): Date;
 }

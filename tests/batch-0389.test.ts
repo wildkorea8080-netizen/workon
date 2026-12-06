@@ -15,8 +15,10 @@ function fakeDb(results: Record<string, unknown>) {
   const calls: Record<string, unknown[][]> = {};
   const chain = (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const n of ['select', 'eq', 'gte', 'limit', 'in', 'is']) q[n] = (...args: unknown[]) => { (calls[`${table}.${n}`] ??= []).push(args); return q; };
-    q.then = (res: (v: unknown) => void) => res(results[table] ?? { data: [], error: null });
+    let due = false;
+    for (const n of ['select', 'eq', 'gte', 'limit', 'in', 'is', 'lte', 'not', 'order']) q[n] = (...args: unknown[]) => { if (n === 'lte') due = true; (calls[`${table}${due ? ':due' : ''}.${n}`] ??= []).push(args); return q; };
+    // (2026-12-06) 기한이 다가온 업무 작업(lte가 붙은 읽기)은 따로 — 정하지 않으면 빈 결과
+    q.then = (res: (v: unknown) => void) => res(due ? results['work_tasks:due'] ?? { data: [], error: null } : results[table] ?? { data: [], error: null });
     return q;
   };
   return { db: { from: (t: string) => chain(t) }, calls };
@@ -46,7 +48,7 @@ describe('읽기', () => {
   it('검토 역할이 없으면 작업을 읽지 않고, 못 읽으면 던진다', async () => {
     const none = fakeDb({});
     expect(await loadMyAttention(actor as never, Date.now(), none.db as never)).toEqual([]);
-    expect(none.calls['work_tasks.select']).toBeUndefined();
+    expect(none.calls['work_tasks.in']).toBeUndefined();
     const broken = fakeDb({ work_task_members: { data: [{ task_id: T1 }], error: null }, work_tasks: { data: null, error: { code: '57014' } } });
     await expect(loadMyAttention(actor as never, Date.now(), broken.db as never)).rejects.toBeTruthy();
   });

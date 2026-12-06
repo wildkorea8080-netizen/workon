@@ -5,6 +5,7 @@ import { WorkError, type WorkActor } from './types';
 import type { TemplateVersionRow } from './store/types';
 import { readFillableTemplate, generateDocumentFile } from './documents/generate-file';
 import { fieldsFromSlots } from './documents/fields';
+import { applySlotLabels, planSlotLabels, slotLabelOverrides } from './template-labels';
 import { DOCUMENT_SUPPORT, templateLabel } from './documents/templates';
 import { WORKFLOWS, CATALOG_VERSION } from './catalog';
 import { getWorkflowImpl } from './workflows';
@@ -42,7 +43,7 @@ function templatePath(orgId: string, id: string, ext: string) {
 
 /** 양식 칸 이름이 업무가 꼭 쓰는 칸을 갖췄는지 — 갖추지 않으면 그 업무에서 고를 때 빈 칸이 남는다 */
 export function workflowFit(tv: Pick<TemplateVersionRow, 'manifest'>): { key: string; name: string; missing: string[] }[] {
-  const labels = new Set(((tv.manifest as { slots?: { label: string }[] }).slots ?? []).map((s) => s.label));
+  const labels = new Set(applySlotLabels((tv.manifest as { slots?: { id: string; label: string }[] }).slots ?? [], tv.manifest).map((s) => s.label));
   return WORKFLOWS.filter((w) => w.inputs.some((i) => i.type === 'template'))
     .map((w) => ({ w, impl: getWorkflowImpl(w.key) }))
     .filter((x) => x.impl && x.impl.kind !== 'collection' && x.impl.kind !== 'settlement')
@@ -50,7 +51,10 @@ export function workflowFit(tv: Pick<TemplateVersionRow, 'manifest'>): { key: st
 }
 
 export function adminTemplateDto(tv: TemplateVersionRow) {
-  const slots = ((tv.manifest as { slots?: { id: string; label: string; kind: string }[] }).slots ?? []).map((s) => ({ label: s.label, kind: s.kind }));
+  const raw = (tv.manifest as { slots?: { id: string; label: string; kind: string; hint?: string | null }[] }).slots ?? [];
+  const o = slotLabelOverrides(tv.manifest);
+  // 자리마다 지금 이름·자동으로 찾은 이름·힌트(2026-12-06 — 칸 이름 고치기)
+  const slots = raw.map((s) => ({ id: s.id, label: o[s.id] ?? s.label, autoLabel: s.label, kind: s.kind, hint: s.hint ?? null }));
   return {
     id: tv.id,
     name: tv.name,
@@ -117,6 +121,22 @@ export async function registerOrgTemplate(
   }
   await ctx.store.insertEvent({ organizationId: actor.organizationId, taskId: null, actorId: actor.userId, type: 'template.registered', details: { template_id: tv.id, format: tv.format, slots: read.slots.length } });
   return testOrgTemplate(ctx, actor, tv.id);
+}
+
+/** 기관 양식의 칸 이름 고치기(2026-12-06) — 기관 전체 관리자만, 사용 중지한 양식은 안 됨. 다음에 만드는 초안부터 쓴다(이미 만든 판·파일은 그대로) */
+export async function setTemplateLabels(ctx: WorkContext, actor: WorkActor, id: string, labels: unknown) {
+  requireWholeOrgWorkAdmin(actor);
+  const tv = await ctx.store.getTemplateVersion(id, actor.organizationId);
+  if (!tv || tv.organization_id !== actor.organizationId) throw new WorkError('NOT_FOUND', '양식을 찾을 수 없습니다.', 404);
+  if (tv.status === 'retired') throw new WorkError('INVALID_INPUT', '사용 중지한 양식은 고칠 수 없습니다.', 409);
+  const slots = tv.manifest.slots ?? [];
+  const plan = planSlotLabels(slots, slotLabelOverrides(tv.manifest), labels);
+  if (!plan.ok) throw new WorkError('INVALID_INPUT', plan.message);
+  if (plan.changed === 0) return adminTemplateDto(tv);
+  const updated = await ctx.store.updateTemplateVersion(tv.id, actor.organizationId, { manifest: { ...tv.manifest, labels: plan.labels } });
+  if (!updated) throw new WorkError('NOT_FOUND', '양식을 찾을 수 없습니다.', 404);
+  await ctx.store.insertEvent({ organizationId: actor.organizationId, taskId: null, actorId: actor.userId, type: 'template.labels_changed', details: { template_id: tv.id, changed: plan.changed, overrides: Object.keys(plan.labels).length } });
+  return adminTemplateDto(updated);
 }
 
 /** 시험 생성 — 자리마다 시험 글을 넣어 실제 엔진으로 만들고 패키지 검사. 통과하면 '자동 검사 통과(한글 확인 전)'로 쓸 수 있다 */
@@ -237,6 +257,32 @@ export async function workOverview(ctx: WorkContext, actor: WorkActor) {
   const rows = await ctx.store.workStats(actor.organizationId, since, departmentIds);
   const names = new Map(WORKFLOWS.map((w) => [w.key, w.name]));
   return rows.map((r) => ({ ...r, name: names.get(r.workflow_key as WorkflowKey) ?? r.workflow_key }));
+}
+
+/**
+ * 최근 실패한 업무 실행(2026-12-06) — 업무 현황은 업무마다 실패 수와 가장 많은 코드만 보여, 모델 키·저장소 장애처럼 여러 직원에게 한꺼번에
+ * 생긴 실패를 관리자가 알아보기 어려웠다. 관리 범위의 최근 30일 실패를 100건까지 — 업무·단계·끝난 때·안전한 오류 문구·부서·요청자 이름만이고
+ * **작업 제목·원자료·결과 글은 싣지 않는다**(관리자도 남의 작업 원문을 보지 않는다). 다시 시도는 그 직원이 작업실에서 한다
+ */
+export const MAX_FAILED_RUNS = 100;
+const OPERATION_LABEL: Record<string, string> = { generate: '초안 만들기', package: '파일 만들기', revise: 'AI 수정 후보' };
+
+export async function listFailedRuns(ctx: WorkContext, actor: WorkActor) {
+  requireWorkAdmin(actor);
+  const since = new Date(ctx.now().getTime() - 30 * 86_400_000).toISOString();
+  const departmentIds = actor.managesWholeOrganization === true ? null : actor.managedDepartmentIds;
+  const names = new Map(WORKFLOWS.map((w) => [w.key, w.name]));
+  const rows = await ctx.store.listFailedRuns(actor.organizationId, since, departmentIds, MAX_FAILED_RUNS);
+  return rows.map((r) => ({
+    id: r.id,
+    finishedAt: r.finished_at,
+    workflow: names.get(r.workflow_key as WorkflowKey) ?? r.workflow_key,
+    operation: OPERATION_LABEL[r.operation] ?? r.operation,
+    code: r.error_code,
+    message: r.error_message,
+    department: r.department_name,
+    requester: r.requester_name,
+  }));
 }
 
 /**

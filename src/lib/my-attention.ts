@@ -6,13 +6,15 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import type { ActorScope } from '@/lib/agent-permissions';
 import { OUTBOUND_APPROVAL_MS } from '@/lib/apps/outbound/spec';
 import { PAUSED_BY_USER } from '@/lib/apps/schedule-spec';
+import { dueSoonUntil } from '@/lib/work/due-date';
+import { kstDay } from '@/lib/kst-time';
 import { attentionItems, type AttentionCounts, type AttentionItem } from '@/lib/my-attention-spec';
 
 export type { AttentionItem };
 
 export async function loadMyAttention(actor: ActorScope, nowMs = Date.now(), db = supabaseAdmin): Promise<AttentionItem[]> {
   if (!actor.organizationId) return [];
-  const [approvals, schedules, official, reviewing] = await Promise.all([
+  const [approvals, schedules, official, reviewing, due] = await Promise.all([
     // 보내기 전 확인을 기다리는 내 결과(기한 7일 안) — 앱마다 묶어 그 앱의 실행 화면으로
     db.from('app_outbound_deliveries').select('agent_id')
       .eq('user_id', actor.userId).eq('organization_id', actor.organizationId).eq('status', 'awaiting_approval')
@@ -30,11 +32,17 @@ export async function loadMyAttention(actor: ActorScope, nowMs = Date.now(), db 
     db.from('work_task_members').select('task_id')
       .eq('user_id', actor.userId).eq('organization_id', actor.organizationId).eq('role', 'reviewer')
       .limit(200),
+    // (2026-12-06) 내가 만든 끝나지 않은 업무 작업 중 기한이 이틀 안이거나 지난 것
+    db.from('work_tasks').select('id')
+      .eq('organization_id', actor.organizationId).eq('owner_id', actor.userId)
+      .lte('due_date', dueSoonUntil(kstDay(nowMs))).not('status', 'in', '(completed,approved,archived)')
+      .order('due_date', { ascending: true }).limit(200),
   ]);
   if (approvals.error) throw approvals.error;
   if (schedules.error) throw schedules.error;
   if (official.error) throw official.error;
   if (reviewing.error) throw reviewing.error;
+  if (due.error) throw due.error;
   const reviewIds = ((reviewing.data ?? []) as { task_id: string }[]).map((r) => r.task_id);
   let reviewTaskIds: string[] = [];
   if (reviewIds.length > 0) {
@@ -51,6 +59,7 @@ export async function loadMyAttention(actor: ActorScope, nowMs = Date.now(), db 
     pausedSchedules: ((schedules.data ?? []) as { paused_reason: string | null }[]).filter((s) => s.paused_reason !== PAUSED_BY_USER).length,
     officialRequests: official.count ?? 0,
     reviewTaskIds,
+    dueTaskIds: ((due.data ?? []) as { id: string }[]).map((t) => t.id),
   };
   return attentionItems(counts);
 }

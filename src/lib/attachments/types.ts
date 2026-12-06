@@ -24,6 +24,11 @@ export interface ExtractedTable {
   caption?: string;
   /** 잘린 원래 크기 */
   truncated?: { rows?: number; cols?: number };
+  /**
+   * (2026-12-06) 엑셀·CSV 표의 원래 자리 — cells[0][0]이 시트(CSV는 sheet null)의 몇째 행·열인지(0부터).
+   * 자료 취합이 원본 칸 주소('예산!C5')를 적는다. 이 칸이 없는 표(옛 읽은 내용·한글·PDF)는 주소를 지어내지 않는다
+   */
+  origin?: { sheet: string | null; row: number; col: number };
 }
 
 export interface AttachmentExtract {

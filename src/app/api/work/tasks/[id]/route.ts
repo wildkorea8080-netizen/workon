@@ -17,7 +17,7 @@ export async function GET(_request: NextRequest, { params }: { params: { id: str
   });
 }
 
-/** 제목·기한·입력 수정 — revision이 같을 때만(동시 수정은 409) */
+/** 제목·기한·입력 수정 — revision이 같을 때만(동시 수정은 409). `archived`(참·거짓)만 오면 보관·풀기(만든 사람만) */
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   return handleWork(async () => {
     const session = await getServerAuthSession();
@@ -26,6 +26,10 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     const actor = await getWorkActor(session, ctx);
     if (!actor) return NO_ACTOR();
     const body = await readJson(request);
+    if ('archived' in body) {
+      await svc.archiveTask(ctx, actor, params.id, { archived: body.archived });
+      return ok(await svc.getTaskDetail(ctx, actor, params.id));
+    }
     await svc.updateTaskMeta(ctx, actor, params.id, { revision: body.revision, title: body.title, dueDate: body.dueDate, form: body.form });
     return ok(await svc.getTaskDetail(ctx, actor, params.id));
   });

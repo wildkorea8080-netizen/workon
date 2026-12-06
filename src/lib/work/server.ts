@@ -10,6 +10,7 @@ import { ACTOR_SCOPE_UNAVAILABLE_MESSAGE, getActorScope, isActorScopeReadError }
 import { resolveModelForDepartment } from '@/lib/model-policy';
 import { checkTokenLimit, limitMessage } from '@/lib/usage-limit';
 import { logSystem } from '@/lib/logger';
+import { defaultReservationIo, releaseRunUsage, reserveRunUsage } from '@/lib/usage-reservation';
 import { WORK_GENERATOR } from '@/lib/config';
 import { createSupabaseWorkStore } from './store/supabase';
 import { createSupabaseWorkFiles } from './files';
@@ -54,10 +55,12 @@ export function defaultWorkContext(): WorkContext {
       const scope = { ...actor, visibleDepartmentIds, managesWholeOrganization: actor.isAdmin && !!department.data && department.data.parent_id == null };
       return captureAppSnapshot(agent, scope, new Date());
     },
-    async checkLimit(departmentId, userId) {
-      const s = await checkTokenLimit(departmentId, userId);
+    async checkLimit(departmentId, userId, opts) {
+      const s = await checkTokenLimit(departmentId, userId, opts ?? {});
       return s.allowed ? { allowed: true } : { allowed: false, message: limitMessage(s) };
     },
+    reserveUsage: (departmentId, userId, amountKrw) => reserveRunUsage(defaultReservationIo(), { departmentId, userId, amountKrw }),
+    releaseUsage: (id, departmentId) => releaseRunUsage(defaultReservationIo(), id, departmentId),
     log: (p) => logSystem({ ...p, category: p.category === 'work' ? 'api' : (p.category as 'api') }),
     now: () => new Date(),
   };

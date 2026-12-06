@@ -14,6 +14,8 @@ import { ensureBuiltinTemplateVersion, templateLabel } from './documents/templat
 import { BUILTIN_TEMPLATES } from '@/lib/builtin-templates';
 import { satisfiesFileSet } from './file-sets';
 import { fileNamePattern, normalizeFileQuery } from '@/lib/file-search';
+import { cleanDueDate, dueDateText, dueSoonUntil } from './due-date';
+import { kstDay } from '@/lib/kst-time';
 import { disabledWorkflows } from './admin';
 import type { RegulationContent, ItemsContent, QaContent } from './runs/executor';
 import { ITEMS_WORKFLOWS, type ItemsWorkflowKey } from './workflows/items/specs';
@@ -38,9 +40,16 @@ export async function loadTask(ctx: WorkContext, actor: WorkActor, taskId: strin
   const members = await ctx.store.getMembers(task.id);
   const access = taskAccess(task, actor, members);
   if (!access.read) throw new WorkError('NOT_FOUND', '작업을 찾을 수 없습니다.', 404);
-  if (need !== 'read' && !access[need]) throw new WorkError('FORBIDDEN', '이 작업을 바꿀 권한이 없습니다.', 403);
+  if (need !== 'read' && !access[need]) {
+    // 보관한 작업은 읽기·내려받기만 — 권한이 없는 것이 아니라 보관 때문임을 알린다(2026-12-06)
+    if (task.status === 'archived' && need !== 'download') throw new WorkError('INVALID_INPUT', '보관한 작업입니다. 고치려면 먼저 보관을 풀어 주세요.', 409);
+    throw new WorkError('FORBIDDEN', '이 작업을 바꿀 권한이 없습니다.', 403);
+  }
   return { task, access };
 }
+
+/** 보관하지 않은 상태 전부 — 내 작업함의 '전체'는 보관한 작업을 빼고 본다 */
+const UNARCHIVED_STATUSES = ['draft', 'ready', 'processing', 'needs_review', 'approved', 'completed'];
 
 async function requireNewTasksEnabled(ctx: WorkContext, actor: WorkActor) {
   const s = await ctx.store.getOrgSettings(actor.organizationId);
@@ -115,7 +124,9 @@ export async function createTask(ctx: WorkContext, actor: WorkActor, input: Crea
   // 업무 입력에 '제목'이 있으면 작업 제목과 같은 값이다(따로 두 번 적게 하지 않는다)
   const rawForm = { ...((input.form ?? {}) as Record<string, unknown>) };
   if (def.inputs.some((i) => i.key === 'title') && !rawForm.title) rawForm.title = title;
-  const dueDate = typeof input.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate) ? input.dueDate : null;
+  const due = cleanDueDate(input.dueDate);
+  if (due === 'invalid') throw new WorkError('INVALID_INPUT', '기한을 YYYY-MM-DD 꼴의 있는 날로 적어 주세요.');
+  const dueDate = due ?? null;
 
   let app: import('./app-binding').WorkAppSnapshot | null = null;
   if (input.agentId != null && input.agentId !== '') {
@@ -181,7 +192,7 @@ function requiredReady(def: ReturnType<typeof definitionFor>, missingForm: numbe
 }
 
 /** 내 작업함 — `q`가 있으면 제목에 그 글이 든 작업만(2026-12-06, 결과물 화면과 같은 다듬기·LIKE 막기) */
-export async function listTasks(ctx: WorkContext, actor: WorkActor, q: { status?: string[]; workflowKey?: string; cursor?: string | null; limit?: number; q?: string | null }) {
+export async function listTasks(ctx: WorkContext, actor: WorkActor, q: { status?: string[]; workflowKey?: string; cursor?: string | null; limit?: number; q?: string | null; dueSoon?: boolean }) {
   let before: { updatedAt: string; id: string } | null = null;
   if (q.cursor) {
     const [updatedAt, id] = Buffer.from(q.cursor, 'base64url').toString('utf8').split('|');
@@ -190,7 +201,10 @@ export async function listTasks(ctx: WorkContext, actor: WorkActor, q: { status?
   }
   const limit = Math.min(Math.max(q.limit ?? 20, 1), 50);
   const title = normalizeFileQuery(q.q);
-  const rows = await ctx.store.listTasks({ organizationId: actor.organizationId, userId: actor.userId, status: q.status, workflowKey: q.workflowKey, limit, before, ...(title ? { titlePattern: fileNamePattern(title) } : {}) });
+  // 상태를 고르지 않으면 보관한 작업은 뺀다(2026-12-06 — 끝난 작업이 쌓여도 '전체'가 진행 중인 일 위주로) — 보관함은 status=archived
+  // '기한 임박'(확인할 일 링크) — 끝나지 않은 작업 중 기한이 이틀 안이거나 지난 것
+  const status = q.status && q.status.length ? q.status : q.dueSoon ? ['draft', 'ready', 'processing', 'needs_review'] : UNARCHIVED_STATUSES;
+  const rows = await ctx.store.listTasks({ organizationId: actor.organizationId, userId: actor.userId, status, workflowKey: q.workflowKey, limit, before, ...(title ? { titlePattern: fileNamePattern(title) } : {}), ...(q.dueSoon ? { dueOnOrBefore: dueSoonUntil(kstDay(ctx.now())) } : {}) });
   const last = rows[rows.length - 1];
   return {
     items: rows.map((t) => taskDto(t, taskAccess(t, actor, t.owner_id === actor.userId ? [] : [{ user_id: actor.userId, role: 'viewer' }]))),
@@ -213,7 +227,7 @@ export function taskDto(t: WorkTaskRow, access: TaskAccess) {
     app: t.app_snapshot ? { agentId: t.app_snapshot.agentId, name: t.app_snapshot.name, version: t.app_snapshot.version, capturedAt: t.app_snapshot.capturedAt, documentScope: t.app_snapshot.documentScope ?? null } : null,
     status: t.status,
     revision: t.revision,
-    dueDate: t.due_date,
+    dueDate: dueDateText(t.due_date),
     form: t.form,
     templateVersionId: t.template_version_id,
     currentDocumentVersionId: t.current_document_version_id,
@@ -388,7 +402,9 @@ export async function updateTaskMeta(ctx: WorkContext, actor: WorkActor, taskId:
     const def = definitionFor(task.workflow_key);
     if (def.inputs.some((i) => i.key === 'title') && input.form === undefined) patch.form = { ...task.form, title };
   }
-  if (input.dueDate !== undefined) patch.due_date = typeof input.dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input.dueDate) ? input.dueDate : null;
+  const due = cleanDueDate(input.dueDate);
+  if (due === 'invalid') throw new WorkError('INVALID_INPUT', '기한을 YYYY-MM-DD 꼴의 있는 날로 적어 주세요.');
+  if (due !== undefined) patch.due_date = due;
   if (input.form !== undefined) {
     const def = definitionFor(task.workflow_key);
     const { templateVersion: _ignored, ...rest } = (input.form ?? {}) as Record<string, unknown>;
@@ -946,6 +962,34 @@ export async function transferTask(ctx: WorkContext, actor: WorkActor, taskId: s
  * 행을 지우기 전에 원본을 지우면, 행 삭제가 실패했을 때 기록만 남고 파일이 사라진다.
  * 사건은 작업에 묶으면 함께 지워지므로 기관 단위 사건(task_id NULL)으로 남긴다 — 제목·파일 이름은 싣지 않는다.
  */
+/**
+ * 작업 보관·풀기(2026-12-06) — 다 끝난 작업을 내 작업함 '전체'에서 치운다. 지우기와 달리 판·파일·원자료가 그대로 남고 읽기·내려받기는 된다.
+ * 만든 사람만, 처리 중이거나 기다리는 실행이 있으면 409. 풀면 지금 판·승인 상태에서 상태를 다시 정한다
+ * (승인한 판이 지금 판이면 완료, 판이 있으면 검토 필요, 아직 판이 없으면 입력 필요/만들 준비됨).
+ */
+export async function archiveTask(ctx: WorkContext, actor: WorkActor, taskId: string, input: { archived: unknown }) {
+  if (typeof input.archived !== 'boolean') throw new WorkError('INVALID_INPUT', 'archived는 참·거짓이어야 합니다.');
+  const { task, access } = await loadTask(ctx, actor, taskId);
+  if (!access.isOwner) throw new WorkError('FORBIDDEN', '작업을 만든 사람만 보관하거나 풀 수 있습니다.', 403);
+  if (input.archived === (task.status === 'archived')) return { status: task.status, unchanged: true };
+  if (input.archived) {
+    if (task.status === 'processing' || (await ctx.store.getActiveRun(task.id, task.organization_id))) {
+      throw new WorkError('VERSION_CONFLICT', 'AI가 처리하는 중에는 보관할 수 없습니다. 끝난 뒤 보관해 주세요.', 409);
+    }
+  }
+  const next: WorkTaskRow['status'] = input.archived
+    ? 'archived'
+    : task.current_document_version_id
+      ? task.approved_version_id && task.approved_version_id === task.current_document_version_id ? 'completed' : 'needs_review'
+      : 'draft';
+  const updated = await ctx.store.updateTaskIfRevision(task.id, task.organization_id, task.revision, { status: next, archived_at: input.archived ? ctx.now().toISOString() : null });
+  if (!updated) throw new WorkError('VERSION_CONFLICT', '그 사이 작업이 바뀌었습니다. 새로고침한 뒤 다시 해 주세요.', 409);
+  if (next === 'draft') await refreshReadiness(ctx, updated);
+  await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: input.archived ? 'task.archived' : 'task.unarchived', details: {} });
+  const after = await ctx.store.getTask(task.id, task.organization_id);
+  return { status: after?.status ?? next, unchanged: false };
+}
+
 export async function deleteTask(ctx: WorkContext, actor: WorkActor, taskId: string) {
   const { task, access } = await loadTask(ctx, actor, taskId);
   if (!access.isOwner) throw new WorkError('FORBIDDEN', '작업을 만든 사람만 지울 수 있습니다.', 403);

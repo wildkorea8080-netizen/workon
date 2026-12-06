@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, TASK_STATUS_LABEL, formatDateTime } from '@/lib/work/client';
 import { emptyListText } from '@/lib/ok-json';
+import { dueLabel } from '@/lib/work/due-date';
 import { Card, ErrorNote, PageTitle, StatusBadge, statusTone } from './WorkShell';
 import HomeAsk from './HomeAsk';
 import WorkflowCard from './WorkflowCard';
@@ -113,6 +114,13 @@ function SummaryCard({ label, value, href }: { label: string; value: string; hre
   );
 }
 
+/** 기한 칸 — 끝나지 않은 작업은 'D-3'·'오늘까지'·'2일 지남'(2026-12-06) */
+function DueCell({ due, status }: { due: string | null; status: string }) {
+  if (!due) return <span className="text-slate-400">—</span>;
+  const l = dueLabel(due, status);
+  return <span className={l.tone === 'late' ? 'font-semibold text-red-700' : l.tone === 'soon' ? 'font-semibold text-amber-700' : 'text-slate-600'}>{l.text}</span>;
+}
+
 export function TaskTable({ tasks }: { tasks: TaskDto[] }) {
   return (
     <table className="w-full min-w-[640px] text-left text-[15px]">
@@ -121,6 +129,7 @@ export function TaskTable({ tasks }: { tasks: TaskDto[] }) {
           <th scope="col" className="px-5 py-3 font-medium">제목</th>
           <th scope="col" className="px-5 py-3 font-medium">업무</th>
           <th scope="col" className="px-5 py-3 font-medium">상태</th>
+          <th scope="col" className="px-5 py-3 font-medium">기한</th>
           <th scope="col" className="px-5 py-3 font-medium">수정</th>
           <th scope="col" className="px-5 py-3 font-medium"><span className="sr-only">이어서</span></th>
         </tr>
@@ -133,6 +142,7 @@ export function TaskTable({ tasks }: { tasks: TaskDto[] }) {
             <td className="px-5 py-3">
               <StatusBadge label={TASK_STATUS_LABEL[t.status] ?? t.status} tone={statusTone(t.status)} />
             </td>
+            <td className="px-5 py-3 text-[14px]"><DueCell due={t.dueDate} status={t.status} /></td>
             <td className="px-5 py-3 text-slate-500 text-[14px]">{formatDateTime(t.updatedAt)}</td>
             <td className="px-5 py-3 text-right">
               <Link href={`/tasks/${t.id}`} className="rounded-lg border border-[#DCE3EC] px-3 py-1.5 text-[14px] hover:border-[#003087]">

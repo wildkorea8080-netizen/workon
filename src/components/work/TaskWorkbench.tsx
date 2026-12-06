@@ -26,7 +26,7 @@ import FormFields, { cleanForm, type FormState } from './FormFields';
 import CollectionView from './CollectionView';
 import CurrentizeView from './CurrentizeView';
 import TaskMembers from './TaskMembers';
-import TaskTitle from './TaskTitle';
+import TaskTitle, { TaskDueDate } from './TaskTitle';
 import type { ArtifactDto, FieldDto, RegulationEvidenceDto, RegulationsDto, RunDto, TaskDetailDto } from './types';
 
 /**
@@ -47,6 +47,7 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
   const approveFlight = useInFlight();
   // 작업 지우기 — 확인 창(confirm)이 막힌 브라우저가 있어 두 번 눌러 확인한다(직원 초대 취소와 같은 길)
   const deleteFlight = useInFlight();
+  const archiveFlight = useInFlight();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showMembers, setShowMembers] = useState(false);
   const [detail, setDetail] = useState<TaskDetailDto | null>(null);
@@ -158,6 +159,17 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
     await refresh();
   }
 
+  // 보관·풀기(2026-12-06) — 다 끝난 작업을 내 작업함 '전체'에서 치운다(판·파일은 그대로)
+  const toggleArchive = () =>
+    void archiveFlight.run('archive', async () => {
+      const r = await api<TaskDetailDto>(`/api/work/tasks/${taskId}`, { method: 'PATCH', json: { archived: task.status !== 'archived' } });
+      if (!r.ok) return setError(r.error.message);
+      setError(null);
+      setNotice(r.data.task.status === 'archived' ? "보관했습니다. 내 작업함의 '보관함'에서 다시 볼 수 있습니다." : '보관을 풀었습니다.');
+      setDetail(r.data);
+      setRun(r.data.run);
+    });
+
   const removeTask = () => void deleteFlight.run('delete', removeTaskNow);
   async function removeTaskNow() {
     if (!confirmDelete) return setConfirmDelete(true);
@@ -221,6 +233,18 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
               setRun(d.run);
             }}
           />
+          <TaskDueDate
+            taskId={taskId}
+            dueDate={task.dueDate}
+            status={task.status}
+            revision={task.revision}
+            canEdit={task.access.edit}
+            busy={busy}
+            onSaved={(d) => {
+              setDetail(d);
+              setRun(d.run);
+            }}
+          />
           {task.app && <p className="mt-1 text-sm text-slate-500">작성 비서: {task.app.name} · 설정 {task.app.version}판{task.app.documentScope === 'selected-agent' ? ' · 이 비서 문서함으로 기관 문서 검색 제한' : ''}</p>}
         </div>
         <StatusBadge label={TASK_STATUS_LABEL[task.status] ?? task.status} tone={statusTone(task.status)} />
@@ -248,6 +272,16 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
           함께 작업{task.isOwner ? '' : ` · 내 역할: ${task.role === 'editor' ? '함께 고치기' : task.role === 'reviewer' ? '검토' : '보기만'}`}
         </button>
         {task.isOwner && (
+          <button
+            onClick={toggleArchive}
+            disabled={busy || archiveFlight.running !== null}
+            title={busy ? 'AI가 처리하는 중에는 보관할 수 없습니다' : task.status === 'archived' ? '보관을 풀면 다시 고칠 수 있습니다' : "내 작업함 '전체'에서 치웁니다 — 판·파일은 그대로, 읽기·내려받기는 됩니다"}
+            className="whitespace-nowrap rounded-[10px] border border-slate-300 px-3 py-2 text-[14px] text-slate-700 hover:bg-slate-50 disabled:text-slate-400"
+          >
+            {archiveFlight.running ? '바꾸는 중…' : task.status === 'archived' ? '보관 풀기' : '보관'}
+          </button>
+        )}
+        {task.isOwner && (
           <span className="flex items-center gap-2">
             <button
               onClick={removeTask}
@@ -265,6 +299,11 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
           </span>
         )}
       </div>
+      {task.status === 'archived' && (
+        <div role="status" className="border-b border-[#DCE3EC] bg-slate-100 px-4 py-2 text-[14px] text-slate-700 md:px-6">
+          보관한 작업입니다 — 읽기·내려받기만 됩니다.{task.isOwner ? " 고치려면 위의 '보관 풀기'를 누르세요." : ''}
+        </div>
+      )}
       {showMembers && (
         <div className="border-b border-[#DCE3EC] bg-white px-4 py-3 md:px-6">
           <TaskMembers taskId={taskId} />

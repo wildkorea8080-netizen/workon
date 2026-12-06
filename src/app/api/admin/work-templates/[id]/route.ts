@@ -16,7 +16,7 @@ async function adminActor() {
 }
 export const maxDuration = 120;
 
-/** { action: 'test' | 'attest' | 'retire', note? } — 시험 생성 다시·한글 확인 기록(관리자가 직접 연 것)·사용 중지 */
+/** { action: 'test' | 'attest' | 'retire' | 'labels', note?, labels? } — 시험 생성 다시·한글 확인 기록(관리자가 직접 연 것)·사용 중지 */
 export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
   return handleWork(async () => {
     const session = await getServerAuthSession();
@@ -28,6 +28,7 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
     if (body.action === 'test') return ok(await admin.testOrgTemplate(a.ctx, a.actor, params.id));
     if (body.action === 'attest') return ok(await admin.attestOrgTemplate(a.ctx, a.actor, params.id, body.note));
     if (body.action === 'retire') return ok(await admin.retireOrgTemplate(a.ctx, a.actor, params.id));
+    if (body.action === 'labels') return ok(await admin.setTemplateLabels(a.ctx, a.actor, params.id, body.labels));
     return fail('INVALID_INPUT', '알 수 없는 동작입니다.', 400);
   });
 }

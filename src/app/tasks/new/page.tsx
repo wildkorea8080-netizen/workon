@@ -26,6 +26,7 @@ function NewTask() {
   const [workflow, setWorkflow] = useState<WorkflowSummaryDto | null>(null);
   const [templates, setTemplates] = useState<TemplatesDto | null>(null);
   const [title, setTitle] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [form, setForm] = useState<FormState>({});
   const [templateId, setTemplateId] = useState('');
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -117,7 +118,7 @@ function NewTask() {
     setSaving(true);
     const r = await api<TaskDetailDto>('/api/work/tasks', {
       method: 'POST',
-      json: { workflowKey: workflow.key, title, documentScope: ['regulations', 'report', 'reply'].includes(workflow.key) && agentId && useAgentDocuments ? 'selected-agent' : 'default', agentId: !['collection', 'settlement'].includes(workflow.key) ? agentId || undefined : undefined, form: cleaned, templateVersionId: workflow.inputs.some((i) => i.type === 'template') ? templateId || undefined : undefined },
+      json: { workflowKey: workflow.key, title, dueDate: dueDate || undefined, documentScope: ['regulations', 'report', 'reply'].includes(workflow.key) && agentId && useAgentDocuments ? 'selected-agent' : 'default', agentId: !['collection', 'settlement'].includes(workflow.key) ? agentId || undefined : undefined, form: cleaned, templateVersionId: workflow.inputs.some((i) => i.type === 'template') ? templateId || undefined : undefined },
     });
     setSaving(false);
     if (!r.ok) return setError(r.error.message);
@@ -185,6 +186,18 @@ function NewTask() {
               {workflow.inputs.some((i) => i.key === 'title') && (
                 <p className="mt-1 text-[13px] text-slate-500">{workflow.outputs.some((o) => o.format === 'hwpx') ? '문서 제목으로도 씁니다.' : '결과 파일 이름으로도 씁니다.'}</p>
               )}
+            </div>
+            <div className="mb-5">
+              <label htmlFor="dueDate" className="text-[15px] font-medium">
+                기한 <span className="text-[13px] text-slate-500">(선택 — 다가오면 사이드바 '확인할 일'에 보입니다)</span>
+              </label>
+              <input
+                id="dueDate"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="mt-1 block rounded-[10px] border border-[#DCE3EC] px-3 py-2 text-[15px] focus:border-[#003087] focus:outline-none focus:ring-2 focus:ring-[#003087]/20"
+              />
             </div>
             <FormFields inputs={workflow.inputs} value={form} onChange={setForm} missing={missing} />
             {inputsFor(workflow.inputs, workflow.currentizes).some((i) => i.type === 'file-set') && (

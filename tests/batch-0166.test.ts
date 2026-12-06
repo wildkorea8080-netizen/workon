@@ -152,7 +152,7 @@ describe('저장소 — 현황을 부서로 좁히기', () => {
 
   it('Postgres 저장소 — 작업·실패 실행 세 곳 모두 같은 부서 조건을 건다', () => {
     const src = readFileSync('src/lib/work/store/pg.ts', 'utf8');
-    const body = src.slice(src.indexOf('async workStats('), src.indexOf('async listTemplateVersions('));
+    const body = src.slice(src.indexOf('async workStats('), src.indexOf('async listFailedRuns('));
     expect(body.match(/\$3::uuid\[\] IS NULL OR t2?\.department_id = ANY\(\$3::uuid\[\]\)/g)).toHaveLength(3);
     expect(body).toContain('[organizationId, sinceIso, departmentIds]');
   });
@@ -163,10 +163,10 @@ describe('원본 확인', () => {
     expect(readFileSync('src/lib/work/server.ts', 'utf8')).toContain('managesWholeOrganization: scope.managesWholeOrganization === true');
   });
 
-  it('바꾸는 함수 여섯과 떠난 직원 작업 둘(2026-12-05)은 requireWholeOrgWorkAdmin, 보는 함수 셋은 requireWorkAdmin', () => {
+  it('바꾸는 함수 일곱(2026-12-06 칸 이름 고치기 포함)과 떠난 직원 작업 둘(2026-12-05)은 requireWholeOrgWorkAdmin, 보는 함수 넷(실패 실행 포함)은 requireWorkAdmin', () => {
     const src = readFileSync('src/lib/work/admin.ts', 'utf8');
-    expect(src.match(/^  requireWholeOrgWorkAdmin\(actor\);$/gm)).toHaveLength(8);
-    expect(src.match(/^  requireWorkAdmin\(actor\);$/gm)).toHaveLength(4); // 목록 둘·현황 + requireWholeOrgWorkAdmin 안
+    expect(src.match(/^  requireWholeOrgWorkAdmin\(actor\);$/gm)).toHaveLength(9);
+    expect(src.match(/^  requireWorkAdmin\(actor\);$/gm)).toHaveLength(5); // 목록 둘·현황·실패 실행 + requireWholeOrgWorkAdmin 안
   });
 
   it('화면은 바꿀 수 없는 관리자에게 단추를 막고 안내를 보인다', () => {

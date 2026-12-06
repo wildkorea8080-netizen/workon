@@ -23,7 +23,7 @@ const root = path.resolve(__dirname, '..');
 describe('실행 가드 — 코드', () => {
   it('새 단계를 시작하기 전마다 guardRun을 부른다', () => {
     const src = readFileSync(path.join(root, 'src/lib/work/runs/executor.ts'), 'utf8');
-    expect(src).toMatch(/if \(done\?\.status === 'succeeded' && done\.output\) return done\.output as T;\n\s+await guardRun\(ctx, run\);/);
+    expect(src).toMatch(/if \(done\?\.status === 'succeeded' && done\.output\) return done\.output as T;\r?\n\s+await guardRun\(ctx, run\);/);
   });
 });
 
