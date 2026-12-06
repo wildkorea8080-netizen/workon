@@ -239,7 +239,7 @@ async function opGenerateCollection(ctx: WorkContext, run: WorkRunRow, task: Wor
       const cur = await ctx.store.getVersion(task.current_document_version_id, task.organization_id);
       previous = (cur?.content as { result?: CollectionResult } | null)?.result?.decisions;
     }
-    const decisions = parseDecisions(run.payload.decisions ?? previous, sources.map((x) => x.id), expected);
+    const decisions = parseDecisions(run.payload.decisions ?? previous, sources.map((x) => x.id), expected, fieldNames);
     const result = aggregateCollection({ sources, expectedDepartments: expected, fieldNames, decisions });
     return { result, sourceIds: sources.map((x) => x.id) } as unknown as Record<string, unknown>;
   });

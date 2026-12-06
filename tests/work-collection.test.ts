@@ -104,6 +104,8 @@ describe('자료 취합(collection) 엔진', () => {
       outputUnit: '원',
       allowProvisional: false,
       departmentOverrides: { b: '기획팀' },
+      sourceUnits: {},
+      columnOverrides: {},
     });
   });
 });

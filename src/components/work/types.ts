@@ -93,8 +93,8 @@ export interface CollectionResultDto {
   departments: { name: string; status: 'submitted' | 'missing'; sourceIds: string[]; values: Record<string, number | null> }[];
   totals: Record<string, number | null>;
   provisional: boolean;
-  sources: { id: string; name: string; department: string | null; departmentBy: string | null; status: string; duplicateOf: string | null; table: string | null; columnMap: Record<string, string | null>; units: Record<string, string | null>; rowsUsed: number }[];
-  decisions: { excludedSourceIds: string[]; includedSourceIds: string[]; outputUnit: string; allowProvisional: boolean; departmentOverrides: Record<string, string> };
+  sources: { id: string; name: string; department: string | null; departmentBy: string | null; status: string; duplicateOf: string | null; table: string | null; columnMap: Record<string, string | null>; units: Record<string, string | null>; rowsUsed: number; columns?: string[] }[];
+  decisions: { excludedSourceIds: string[]; includedSourceIds: string[]; outputUnit: string; allowProvisional: boolean; departmentOverrides: Record<string, string>; sourceUnits?: Record<string, string>; columnOverrides?: Record<string, Record<string, string>> };
 }
 
 export interface TaskDetailDto {

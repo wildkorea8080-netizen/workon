@@ -89,6 +89,9 @@ export async function buildCollectionWorkbook(input: { title: string; period: st
     ...r.fields.filter((f) => f.derived).map((f): [string, string] => [`${f.name} 계산식`, f.derived!]),
     ['직원이 뺀 원자료', r.decisions.excludedSourceIds.map((id) => r.sources.find((s) => s.id === id)?.name ?? id).join(', ') || '없음'],
     ['중복 후보지만 넣은 원자료', r.decisions.includedSourceIds.map((id) => r.sources.find((s) => s.id === id)?.name ?? id).join(', ') || '없음'],
+    ['직원이 정한 부서', Object.entries(r.decisions.departmentOverrides ?? {}).map(([id, d]) => `${r.sources.find((s) => s.id === id)?.name ?? id} → ${d}`).join(', ') || '없음'],
+    ['직원이 정한 금액 단위', Object.entries(r.decisions.sourceUnits ?? {}).map(([id, u]) => `${r.sources.find((s) => s.id === id)?.name ?? id} → ${u}`).join(', ') || '없음'],
+    ['직원이 고른 열', Object.entries(r.decisions.columnOverrides ?? {}).flatMap(([id, m]) => Object.entries(m).map(([f, c]) => `${r.sources.find((s) => s.id === id)?.name ?? id} '${f}' ← '${c}'`)).join(', ') || '없음'],
     ['값 종류', '계산된 고정 값(수식 없음) — 받은 사람이 열어도 다시 계산되며 달라지지 않음'],
   ];
   for (const [k, v] of lines) bs.addRow([t(k), t(v)]);

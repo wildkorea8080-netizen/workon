@@ -6,7 +6,8 @@ import type { CollectionResultDto } from './types';
 
 /**
  * 취합 결과 — 숫자는 프로그램이 계산한 값이다(직원이 표 값을 고치지 않는다).
- * 직원이 정하는 것: 중복 후보를 넣을지·원자료를 뺄지·출력 단위·미제출 부서가 있어도 잠정 집계로 쓸지.
+ * 직원이 정하는 것: 중복 후보를 넣을지·원자료를 뺄지·출력 단위·미제출 부서가 있어도 잠정 집계로 쓸지·
+ * 원자료의 부서·항목 열·파일에 없는 금액 단위(자동으로 못 정했거나 잘못 정했을 때).
  * 결정을 바꾸면 원자료에서 다시 계산해 새 판·새 엑셀을 만든다.
  */
 const STATUS: Record<string, string> = {
@@ -35,6 +36,31 @@ export default function CollectionView({
   const dirty = JSON.stringify(d) !== JSON.stringify(result.decisions);
   const toggle = (list: 'excludedSourceIds' | 'includedSourceIds', id: string, on: boolean) =>
     setD({ ...d, [list]: on ? [...d[list], id] : d[list].filter((x) => x !== id) });
+  // 부서를 못 알아본(또는 잘못 알아본) 원자료의 부서를 직원이 정한다 — 빈 값이면 다시 자동(파일 이름·내용)
+  const departmentNames = result.departments.map((x) => x.name);
+  const setDepartment = (id: string, name: string) => {
+    const next = { ...d.departmentOverrides };
+    if (name) next[id] = name;
+    else delete next[id];
+    setD({ ...d, departmentOverrides: next });
+  };
+  // 자동으로 못 고르거나(같은 점수 열이 여럿) 잘못 고른 열, 파일에 없는 금액 단위를 직원이 정한다
+  const measured = result.fields.filter((f) => !f.derived);
+  const setColumn = (id: string, field: string, column: string) => {
+    const all = { ...(d.columnOverrides ?? {}) };
+    const mine = { ...(all[id] ?? {}) };
+    if (column) mine[field] = column;
+    else delete mine[field];
+    if (Object.keys(mine).length) all[id] = mine;
+    else delete all[id];
+    setD({ ...d, columnOverrides: all });
+  };
+  const setUnit = (id: string, unit: string) => {
+    const next = { ...(d.sourceUnits ?? {}) };
+    if (unit) next[id] = unit;
+    else delete next[id];
+    setD({ ...d, sourceUnits: next });
+  };
 
   return (
     <>
@@ -104,10 +130,73 @@ export default function CollectionView({
                 return (
                   <tr key={s.id} className="border-b border-[#DCE3EC] align-top">
                     <td className="px-2 py-2 break-all">{s.name}</td>
-                    <td className="px-2 py-2">{s.department ?? '—'}</td>
+                    <td className="px-2 py-2">
+                      {canEdit && departmentNames.length > 0 ? (
+                        <select
+                          aria-label={`${s.name} 부서`}
+                          value={d.departmentOverrides[s.id] ?? ''}
+                          disabled={busy}
+                          onChange={(e) => setDepartment(s.id, e.target.value)}
+                          className={`rounded-lg border px-2 py-1 ${s.status === 'no_department' && !d.departmentOverrides[s.id] ? 'border-amber-400 bg-amber-50' : 'border-[#DCE3EC]'}`}
+                        >
+                          <option value="">
+                            {s.departmentBy === 'override' || !s.department ? '자동(파일 이름·내용으로)' : `자동: ${s.department}`}
+                          </option>
+                          {departmentNames.map((n) => (
+                            <option key={n} value={n}>{n}</option>
+                          ))}
+                        </select>
+                      ) : (
+                        s.department ?? '—'
+                      )}
+                    </td>
                     <td className="px-2 py-2">{STATUS[s.status] ?? s.status}</td>
                     <td className="px-2 py-2 text-[13px] text-slate-600">
-                      {Object.entries(s.columnMap).map(([f, c]) => `${f} ← ${c ?? '없음'}${s.units[f] ? `(${s.units[f]})` : ''}`).join(' · ')}
+                      {canEdit && (s.columns?.length ?? 0) > 0 && s.status !== 'excluded' && s.status !== 'duplicate' ? (
+                        <div className="flex flex-col gap-1">
+                          {measured.map((f) => {
+                            const picked = d.columnOverrides?.[s.id]?.[f.name] ?? '';
+                            const missing = !s.columnMap[f.name] && !picked;
+                            return (
+                              <label key={f.name} className="flex flex-wrap items-center gap-1">
+                                <span>{f.name} ←</span>
+                                <select
+                                  aria-label={`${s.name} ${f.name} 열`}
+                                  value={picked}
+                                  disabled={busy}
+                                  onChange={(e) => setColumn(s.id, f.name, e.target.value)}
+                                  className={`max-w-[220px] rounded-lg border px-1 py-0.5 ${missing ? 'border-amber-400 bg-amber-50' : 'border-[#DCE3EC]'}`}
+                                >
+                                  <option value="">{picked || !s.columnMap[f.name] ? '자동(찾지 못함)' : `자동: ${s.columnMap[f.name]}`}</option>
+                                  {(s.columns ?? []).map((c, i) => (
+                                    <option key={`${i}:${c}`} value={c}>{c}</option>
+                                  ))}
+                                </select>
+                                {s.units[f.name] ? <span>({s.units[f.name]})</span> : null}
+                              </label>
+                            );
+                          })}
+                          {measured.some((f) => f.kind === 'money') && (measured.some((f) => f.kind === 'money' && !s.units[f.name]) || d.sourceUnits?.[s.id]) && (
+                            <label className="flex flex-wrap items-center gap-1">
+                              <span>금액 단위(파일에 없을 때)</span>
+                              <select
+                                aria-label={`${s.name} 금액 단위`}
+                                value={d.sourceUnits?.[s.id] ?? ''}
+                                disabled={busy}
+                                onChange={(e) => setUnit(s.id, e.target.value)}
+                                className={`rounded-lg border px-1 py-0.5 ${!d.sourceUnits?.[s.id] ? 'border-amber-400 bg-amber-50' : 'border-[#DCE3EC]'}`}
+                              >
+                                <option value="">모름</option>
+                                <option value="원">원</option>
+                                <option value="천원">천원</option>
+                                <option value="백만원">백만원</option>
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                      ) : (
+                        Object.entries(s.columnMap).map(([f, c]) => `${f} ← ${c ?? '없음'}${s.units[f] ? `(${s.units[f]})` : ''}`).join(' · ')
+                      )}
                     </td>
                     <td className="px-2 py-2">
                       <label className="inline-flex items-center gap-1">

@@ -26,7 +26,14 @@ export interface CollectionDecisions {
   allowProvisional: boolean;
   /** 원자료 → 부서(직원이 정함) */
   departmentOverrides: Record<string, string>;
+  /** 원자료 → 금액 단위(파일에 단위가 없을 때만 쓴다 — 직원이 정함) */
+  sourceUnits: Record<string, MoneyUnit>;
+  /** 원자료 → 항목 → 열 이름(자동으로 못 고르거나 잘못 고른 열 — 직원이 정함) */
+  columnOverrides: Record<string, Record<string, string>>;
 }
+
+export type MoneyUnit = '원' | '천원' | '백만원';
+const MONEY_UNITS: readonly string[] = ['원', '천원', '백만원'];
 
 export const DEFAULT_DECISIONS: CollectionDecisions = {
   excludedSourceIds: [],
@@ -34,6 +41,8 @@ export const DEFAULT_DECISIONS: CollectionDecisions = {
   outputUnit: '원',
   allowProvisional: false,
   departmentOverrides: {},
+  sourceUnits: {},
+  columnOverrides: {},
 };
 
 export interface CollectionSourceInput {
@@ -66,6 +75,8 @@ export interface CollectionSourceReport {
   columnMap: Record<string, string | null>;
   units: Record<string, string | null>;
   rowsUsed: number;
+  /** 고른 표(없으면 첫 표)의 열 이름 — 직원이 열을 고를 때 */
+  columns: string[];
 }
 
 export interface TraceRow {
@@ -214,6 +225,7 @@ export function aggregateCollection(input: {
       columnMap: {},
       units: {},
       rowsUsed: 0,
+      columns: src.tables[0]?.columns ?? [],
     };
     reports.push(report);
     const first = src.tables[0];
@@ -233,7 +245,7 @@ export function aggregateCollection(input: {
     }
     if (!dept.name) {
       report.status = 'no_department';
-      review.push({ severity: 'warning', code: 'DEPARTMENT_UNKNOWN', message: `'${src.name}'이(가) 어느 부서 자료인지 알 수 없어 합산에서 뺐습니다. 부서를 지정하세요.` });
+      review.push({ severity: 'warning', code: 'DEPARTMENT_UNKNOWN', message: `'${src.name}'이(가) 어느 부서 자료인지 알 수 없어 합산에서 뺐습니다. '제출 현황과 직원 결정'의 부서 칸에서 부서를 고르세요.` });
       continue;
     }
     if (src.truncated) {
@@ -242,10 +254,22 @@ export function aggregateCollection(input: {
 
     // 항목이 가장 많이 맞는 표를 쓴다
     let best: { t: ExtractedTable; map: Map<string, number> } | null = null;
+    const chosen = decisions.columnOverrides[src.id] ?? {};
     for (const t of src.tables) {
       const used = new Set<number>();
       const map = new Map<string, number>();
+      // 직원이 고른 열이 먼저 — 이 표에 그 이름의 열이 있을 때만
       for (const f of measured) {
+        const want = chosen[f.name];
+        if (!want) continue;
+        const i = t.columns.findIndex((c, k) => !used.has(k) && c === want);
+        if (i >= 0) {
+          used.add(i);
+          map.set(f.name, i);
+        }
+      }
+      for (const f of measured) {
+        if (map.has(f.name)) continue;
         const i = matchColumn(f.name, t.columns, used);
         if (i >= 0) {
           used.add(i);
@@ -260,6 +284,7 @@ export function aggregateCollection(input: {
       continue;
     }
     report.table = best.t.id;
+    report.columns = best.t.columns;
     const rename: Record<string, string> = {};
     for (const [field, i] of best.map) rename[best.t.columns[i]] = field;
     const stacked = stackTables([{ file: 'a1', fileName: src.name, table: best.t }], { sources: [{ file: 'a1', table: best.t.id, rename }] });
@@ -284,6 +309,11 @@ export function aggregateCollection(input: {
       const col = { ...stacked.columns[ci] };
       // 표 위 글(캡션)의 돈 단위가 셈 항목(참여자 수 등)에 붙은 경우 — 표 전체 글이라 이 열 것이 아니다. 그 단위는 쓰지 않는다
       if (f.kind !== 'money' && col.unitSource === 'caption' && col.unit && unitDimension(col.unit) === '돈') col.unit = null;
+      // 파일에 금액 단위가 없으면 직원이 정한 단위
+      if (f.kind === 'money' && !col.unit && decisions.sourceUnits[src.id]) {
+        col.unit = decisions.sourceUnits[src.id];
+        conversions.add(`${src.name} '${f.name}' 단위를 직원이 ${col.unit}(으)로 정함`);
+      }
       report.units[f.name] = col.unit;
       const parts: number[] = [];
       for (const r of stacked.rows) {
@@ -300,7 +330,7 @@ export function aggregateCollection(input: {
       }
       if (f.kind === 'money' && !col.unit) {
         values[f.name] = null;
-        review.push({ severity: 'blocking', code: 'UNIT_UNKNOWN', message: `'${src.name}'의 '${f.name}' 단위를 알 수 없어 더하지 않았습니다. 표 위에 '(단위: 천원)'처럼 적은 파일로 다시 올리거나 단위를 확인하세요.` });
+        review.push({ severity: 'blocking', code: 'UNIT_UNKNOWN', message: `'${src.name}'의 '${f.name}' 단위를 알 수 없어 더하지 않았습니다. '제출 현황과 직원 결정'에서 이 원자료의 금액 단위를 고르세요.` });
         continue;
       }
       values[f.name] = sum(parts);
@@ -345,12 +375,28 @@ export function aggregateCollection(input: {
 }
 
 /** 저장된 직원 결정을 믿지 않고 꼴을 다시 맞춘다 */
-export function parseDecisions(input: unknown, sourceIds: string[], expected: string[]): CollectionDecisions {
+export function parseDecisions(input: unknown, sourceIds: string[], expected: string[], fieldNames?: string[]): CollectionDecisions {
   const o = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const ids = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && sourceIds.includes(x)) : []);
   const overrides: Record<string, string> = {};
   if (o.departmentOverrides && typeof o.departmentOverrides === 'object') {
     for (const [k, v] of Object.entries(o.departmentOverrides as Record<string, unknown>)) if (sourceIds.includes(k) && typeof v === 'string' && expected.includes(v)) overrides[k] = v;
+  }
+  const units: Record<string, MoneyUnit> = {};
+  if (o.sourceUnits && typeof o.sourceUnits === 'object') {
+    for (const [k, v] of Object.entries(o.sourceUnits as Record<string, unknown>)) if (sourceIds.includes(k) && typeof v === 'string' && MONEY_UNITS.includes(v)) units[k] = v as MoneyUnit;
+  }
+  const columns: Record<string, Record<string, string>> = {};
+  if (o.columnOverrides && typeof o.columnOverrides === 'object') {
+    for (const [k, v] of Object.entries(o.columnOverrides as Record<string, unknown>)) {
+      if (!sourceIds.includes(k) || !v || typeof v !== 'object') continue;
+      const m: Record<string, string> = {};
+      for (const [f, c] of Object.entries(v as Record<string, unknown>)) {
+        if (fieldNames && !fieldNames.includes(f)) continue;
+        if (typeof c === 'string' && c.length > 0 && c.length <= 200) m[f] = c;
+      }
+      if (Object.keys(m).length) columns[k] = m;
+    }
   }
   return {
     excludedSourceIds: ids(o.excludedSourceIds),
@@ -358,5 +404,7 @@ export function parseDecisions(input: unknown, sourceIds: string[], expected: st
     outputUnit: o.outputUnit === '천원' || o.outputUnit === '백만원' ? o.outputUnit : '원',
     allowProvisional: o.allowProvisional === true,
     departmentOverrides: overrides,
+    sourceUnits: units,
+    columnOverrides: columns,
   };
 }
