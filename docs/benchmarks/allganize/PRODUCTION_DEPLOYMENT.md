@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-06(오전): 자료 취합의 부서·항목 열·금액 단위를 직원이 정하기 — 마이그레이션 없음
+
+- 무엇: 자료 취합 작업실 '제출 현황과 직원 결정'에서 원자료마다 부서·항목별 열·'금액 단위(파일에 없을 때)'를 고른다(`CollectionView`, 결정 `departmentOverrides`·`columnOverrides`·`sourceUnits` — `parseDecisions`가 다시 검사). 전에는 부서를 못 알아본 자료가 합계에서 빠지고, 이름이 다른 열은 '항목 없음'으로 비고, 금액 단위 표시가 없는 파일은 막는 사항(`UNIT_UNKNOWN`)이라 다시 올리기 전엔 검토 완료를 못 했다. 통합 엑셀 '계산 근거'에 직원이 정한 값. `tests/batch-0395.test.ts`·`work-collection.test.ts`
+- 배포: `b55db52`(코드)·`40bbdf2`(문서, 앞 배포 기록 `46ff9a8`도 함께 올라감) — 가지 Preview Ready(`dpl_26yHBdLrdHSe51RVeyLwRSgj8txk`) 뒤 `main` 푸시 → `dpl_BrLeqnG3VXQp8fiGJm52gS6Aof1o`(production Ready, 10:59 KST, 운영 주소가 이 배포). 되돌릴 곳은 `dpl_F3Bih4Sp3awCLTfzvPzF3TinSghg`
+- 배포 전: 적용할 마이그레이션 없음, 시험 DB 다시 만든 뒤 `db:drift` 어긋남 없음, 타입 검사·전체 시험 5,908개 통과
+- 배포 뒤: 로그인 없는 `POST /api/chat`·`/api/work/tasks` 401·`/login` 200, 응답 `X-Vercel-Id` icn1. 앱 예약 실행기 심장 박동·pg_net 200, 최근 60분 critical·error 없음
+- 못 본 것: 운영에서 자료 취합 작업을 열어 고르기를 눌러 보지 않음(로그인 필요). 이미 만든 판은 다시 취합할 때부터 열 고르기 목록(`columns`)이 생긴다
+
 ## 2026-12-06(새벽): 정산 보고·접수 검토 메모 한글 파일 — 마이그레이션 없음
 
 - 무엇: 카탈로그 선택 산출물 둘 — '예산·정산 대사'의 정산 보고(`settlementReport` HWPX, `workflows/settlement/report.ts`)와 '접수공문 처리'의 접수 검토 메모(`intakeMemo` HWPX, `workflows/items/intake-memo.ts`). 둘 다 모델 없이 판에 저장된 대사 결과·요청 항목만 표준 보고서 양식에(`artifacts.ts` `buildStandardReportFile`), 숫자·항목은 대사표·처리표 엑셀과 같은 값, 선택 산출물이라 못 만들어도 주 결과·검토 완료는 막지 않음. 이로써 선택 산출물 셋(1쪽 요약·정산 보고·접수 검토 메모)이 모두 만들어진다. `tests/batch-0393.test.ts`·`batch-0394.test.ts`·`work-p4-flow`·`work-p5-flow`
