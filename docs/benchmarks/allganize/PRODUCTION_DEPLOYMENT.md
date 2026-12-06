@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-06(밤 2): 업무 작업 덧붙인 기능 여섯 — 기한·보관·실행 사용량 예약·관리자 실패 실행·기관 양식 칸 이름·취합 원본 칸 주소 — 마이그레이션 없음
+
+- 무엇: ① 작업 기한(새 작업·작업실·목록 '기한' 칸, 확인할 일 '기한이 다가온 업무 작업', 내 작업함 '기한 임박') ② 보관·풀기(`PATCH /api/work/tasks/[id] { archived }`, '전체'에서 빼고 '보관함'으로) ③ 초안 만들기·AI 수정 실행의 사용량 예약(앱 실행과 같은 `usage_reservations`, A26) ④ 관리자 '최근 실패한 업무 실행'(`GET /api/admin/work-failed-runs`, 제목·원문 없음) ⑤ 기관 양식 칸 이름 고치기(`manifest.labels`) ⑥ 엑셀·CSV 표의 원래 자리 → 자료 취합 '원본 대응'의 원본 칸 주소. `tests/batch-0403~0407.test.ts`
+- 배포: `0e8b19e`(코드)·`b989b67`(문서, 앞 배포 기록 `03a040c`도 함께 올라감) — 가지 Preview Ready(`workon-px4bgxs4k…`) 뒤 `main` 푸시 → `dpl_CBNGck3KEEtb33zK9kRKrcvzUvZm`(production Ready, 운영 주소가 이 배포). 되돌릴 곳은 `dpl_8XqpqRyZ62rj8XXaoEmfVx6n6gak`
+- 배포 전: 적용할 마이그레이션 없음(쓰는 칸 `due_date`·`archived_at`·`archived` 상태·`manifest`는 0034부터 있음), 시험 DB 다시 만든 뒤 `db:drift` 어긋남 없음, 타입 검사·전체 시험 5,971개 통과
+- 배포 뒤: 로그인 없는 `POST /api/chat`·`/api/work/tasks?due=soon`·`/api/admin/work-failed-runs` 401·`/login` 200, 응답 `X-Vercel-Id` icn1. 앱 예약 실행기 심장 박동·pg_net 200, 최근 60분 critical·error 없음
+- 못 본 것: 운영에서 여섯 기능을 눌러 보지 않음(로그인 필요). 원본 칸 주소는 이 배포 뒤 새로 읽은 엑셀·CSV부터
+
 ## 2026-12-06(밤): 업무 작업 일곱 — 정산 여러 증빙·파일만 다시 만들기·항목 고치기·원자료 지우기·제목 찾기·이름 바꾸기·실행 중 취소/권한 철회 — 마이그레이션 없음
 
 - 무엇: ① 정산 대사가 3일 안·같은 거래처·합이 꼭 같은 2~4건 묶음이 하나뿐일 때만 1:N·N:1로 맞춤(경고로 남김) ② 지금 판에 빠진 결과 파일만 모델 없이 다시 만들기(`POST …/runs { operation: 'package' }`) ③ 접수·회의·인수인계 항목 표의 줄 고치기·빼기(`PATCH …/items`, 새 판) ④ 원자료 지우기(`DELETE …/sources/[sourceId]`, 실행 중이면 409) ⑤ 내 작업함 제목 찾기(`?q=`) ⑥ 작업실 '이름 바꾸기' ⑦ 업무 실행이 새 단계마다 취소 요청·요청자 활성·편집 권한을 다시 봄(`guardRun`, A23 — 전에는 취소가 시작 때만 걸렸다). `tests/batch-0396~0402.test.ts`
