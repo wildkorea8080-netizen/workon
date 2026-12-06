@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     if (!actor) return NO_ACTOR();
     const sp = request.nextUrl.searchParams;
     const status = sp.get('status')?.split(',').filter(Boolean);
-    return ok(await svc.listTasks(ctx, actor, { status, workflowKey: sp.get('workflow') ?? undefined, cursor: sp.get('cursor'), limit: Number(sp.get('limit') ?? 20) }));
+    return ok(await svc.listTasks(ctx, actor, { status, workflowKey: sp.get('workflow') ?? undefined, cursor: sp.get('cursor'), limit: Number(sp.get('limit') ?? 20), q: sp.get('q') }));
   });
 }
 

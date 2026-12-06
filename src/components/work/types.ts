@@ -108,6 +108,8 @@ export interface TaskDetailDto {
   currentArtifacts: ArtifactDto[];
   sources: { id: string; file_name: string; file_ext: string; size_bytes: number | null; status: string; failure_reason: string | null; purpose: string; summary: Record<string, unknown> | null; created_at: string }[];
   run: RunDto | null;
+  /** 지금 판에 빠진 결과 파일 키 — 처리 중이면 빈 목록 */
+  filesMissing?: string[];
   generatorMode: 'llm' | 'mock';
   producedOutputs: string[];
 }
@@ -142,6 +144,8 @@ export interface RegulationsDto {
 export interface ItemsDto {
   name: string;
   typeLabel: string;
+  /** 구분 선택지(항목 고치기) */
+  typeOptions?: string[];
   columns: { key: string; label: string; type: string }[];
   items: { id: string; type: string; values: Record<string, string>; sourceName: string | null; quote: string; flags: string[]; notes: string[] }[];
   meta: Record<string, string>;

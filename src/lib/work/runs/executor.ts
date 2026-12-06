@@ -6,6 +6,7 @@ import { workModelOptions } from '../app-binding';
 // src/lib/work/runs/executor.ts
 import type { WorkContext } from '../context';
 import { WorkError, type DocumentField, type WorkRunRow, type WorkTaskRow, type WorkRunError } from '../types';
+import { taskAccess } from '../access';
 import { definitionFor, getWorkflowImpl, applyPrefill } from '../workflows';
 import { checkForm, formFacts } from '../workflows/form';
 import { fieldsFromSlots, mergeGenerated, normalizeStoredFields } from '../documents/fields';
@@ -55,11 +56,32 @@ function toRunError(e: unknown): WorkRunError {
   return { code: 'INTERNAL', safeMessage: '처리 중 오류가 났습니다. 다시 시도해 주세요.', retryable: true };
 }
 
+/**
+ * 실행을 계속해도 되는지(2026-12-06 — A23) — 새 단계를 시작하기 전마다 본다.
+ *  - 취소 요청이 왔으면 멈춘다. 예전엔 실행을 시작할 때만 봐서, 화면이 '지금 단계가 끝나면 멈춥니다'라고 알려도 남은 단계(모델 호출 포함)를 끝까지 돌았다
+ *  - 실행을 요청한 사람이 사용 중지·탈퇴했거나, 구성원에서 빠졌거나 '보기만'으로 바뀌었으면(주인을 넘긴 앞 주인 포함) 멈춘다 —
+ *    권한이 없어진 사람의 요청으로 모델을 부르고 판을 저장하지 않게. 끝난 단계는 체크포인트에 남고, 다시 시도하지 않는다
+ */
+export async function guardRun(ctx: WorkContext, run: WorkRunRow): Promise<void> {
+  const org = run.organization_id;
+  const fresh = await ctx.store.getRun(run.id, org);
+  if (fresh?.cancel_requested_at) throw new WorkError('CANCELED', '실행을 취소했습니다.', 409);
+  const task = await ctx.store.getTask(run.task_id, org);
+  if (!task) throw new WorkError('NOT_FOUND', '작업을 찾을 수 없습니다.', 404);
+  if (!(await ctx.store.isUserActive(run.requested_by))) {
+    throw new WorkError('FORBIDDEN', '실행을 요청한 사람이 더 이상 서비스를 쓸 수 없어 멈췄습니다.', 403, { retryable: false });
+  }
+  const members = task.owner_id === run.requested_by ? [] : await ctx.store.getMembers(task.id);
+  const access = taskAccess(task, { userId: run.requested_by, organizationId: org, departmentId: task.department_id, isAdmin: false, managedDepartmentIds: [] }, members);
+  if (!access.edit) throw new WorkError('FORBIDDEN', '실행을 요청한 사람의 이 작업 권한이 없어져 멈췄습니다.', 403, { retryable: false });
+}
+
 export async function processRun(ctx: WorkContext, run: WorkRunRow, workerId: string): Promise<RunOutcome> {
   const org = run.organization_id;
   const step = async <T extends Record<string, unknown>>(name: string, fn: () => Promise<T>): Promise<T> => {
     const done = await ctx.store.getStep(run.id, name);
     if (done?.status === 'succeeded' && done.output) return done.output as T;
+    await guardRun(ctx, run);
     await ctx.store.saveStep(run.id, org, name, run.attempt, 'running', null);
     const out = await fn();
     await ctx.store.saveStep(run.id, org, name, run.attempt, 'succeeded', out);
@@ -68,10 +90,9 @@ export async function processRun(ctx: WorkContext, run: WorkRunRow, workerId: st
   };
 
   try {
+    await guardRun(ctx, run);
     const task = await ctx.store.getTask(run.task_id, org);
     if (!task) throw new WorkError('NOT_FOUND', '작업을 찾을 수 없습니다.', 404);
-    const fresh = await ctx.store.getRun(run.id, org);
-    if (fresh?.cancel_requested_at) throw new WorkError('CANCELED', '실행을 취소했습니다.', 409);
 
     let result: Record<string, unknown>;
     if (run.operation === 'generate') result = await opGenerate(ctx, run, task, step);
@@ -714,7 +735,8 @@ async function opPackage(ctx: WorkContext, run: WorkRunRow, task: WorkTaskRow, s
   if (!versionId) throw new WorkError('INVALID_INPUT', '파일을 만들 판이 없습니다.');
   const v = await ctx.store.getVersion(versionId, task.organization_id);
   if (!v || v.task_id !== task.id) throw new WorkError('NOT_FOUND', '판을 찾을 수 없습니다.', 404);
-  await step('review', async () => {
+  // 처음 만든(generate) 판의 파일만 다시 만들 때(retryFiles)는 그 실행이 정한 확인 사항(AI 숫자 대조 포함)을 그대로 둔다
+  if (v.origin !== 'generate') await step('review', async () => {
     const result = (v.content as { result?: CollectionResult } | null)?.result;
     const currentize = (v.content as { currentize?: CurrentizeContent } | null)?.currentize;
     if (currentize?.schema === 'currentize/1') {

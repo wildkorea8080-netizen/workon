@@ -13,8 +13,11 @@ import { CHANGE_LOG_KEY } from './workflows/currentize/output';
 import { ensureBuiltinTemplateVersion, templateLabel } from './documents/templates';
 import { BUILTIN_TEMPLATES } from '@/lib/builtin-templates';
 import { satisfiesFileSet } from './file-sets';
+import { fileNamePattern, normalizeFileQuery } from '@/lib/file-search';
 import { disabledWorkflows } from './admin';
 import type { RegulationContent, ItemsContent, QaContent } from './runs/executor';
+import { ITEMS_WORKFLOWS, type ItemsWorkflowKey } from './workflows/items/specs';
+import { applyItemEdit, itemsReview, parseItemEdit } from './workflows/items/edit';
 import type { SettlementResult } from './workflows/settlement/reconcile';
 import type { QaResult } from './workflows/qa/verify';
 import { artifactDto } from './artifacts';
@@ -177,7 +180,8 @@ function requiredReady(def: ReturnType<typeof definitionFor>, missingForm: numbe
   return missingForm === 0 && sets.every((i) => readyPurposes.some((p) => satisfiesFileSet(i.key, p)));
 }
 
-export async function listTasks(ctx: WorkContext, actor: WorkActor, q: { status?: string[]; workflowKey?: string; cursor?: string | null; limit?: number }) {
+/** 내 작업함 — `q`가 있으면 제목에 그 글이 든 작업만(2026-12-06, 결과물 화면과 같은 다듬기·LIKE 막기) */
+export async function listTasks(ctx: WorkContext, actor: WorkActor, q: { status?: string[]; workflowKey?: string; cursor?: string | null; limit?: number; q?: string | null }) {
   let before: { updatedAt: string; id: string } | null = null;
   if (q.cursor) {
     const [updatedAt, id] = Buffer.from(q.cursor, 'base64url').toString('utf8').split('|');
@@ -185,7 +189,8 @@ export async function listTasks(ctx: WorkContext, actor: WorkActor, q: { status?
     if (updatedAt && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/.test(updatedAt) && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id ?? '') && !Number.isNaN(Date.parse(updatedAt))) before = { updatedAt, id };
   }
   const limit = Math.min(Math.max(q.limit ?? 20, 1), 50);
-  const rows = await ctx.store.listTasks({ organizationId: actor.organizationId, userId: actor.userId, status: q.status, workflowKey: q.workflowKey, limit, before });
+  const title = normalizeFileQuery(q.q);
+  const rows = await ctx.store.listTasks({ organizationId: actor.organizationId, userId: actor.userId, status: q.status, workflowKey: q.workflowKey, limit, before, ...(title ? { titlePattern: fileNamePattern(title) } : {}) });
   const last = rows[rows.length - 1];
   return {
     items: rows.map((t) => taskDto(t, taskAccess(t, actor, t.owner_id === actor.userId ? [] : [{ user_id: actor.userId, role: 'viewer' }]))),
@@ -250,8 +255,12 @@ export async function getTaskDetail(ctx: WorkContext, actor: WorkActor, taskId: 
     ctx.store.getActiveRun(task.id, task.organization_id),
     task.template_version_id ? ctx.store.getTemplateVersion(task.template_version_id, task.organization_id) : null,
   ]);
-  // 끝나지 않은 실행(저장·복구가 건 파일 만들기 포함)이 먼저, 없으면 마지막 '파일 만들기' 결과
-  const run = activeRun ?? currentRun;
+  // 지금 판에 빠진 결과 파일 — 처리 중이 아니면 '파일만 다시 만들기'를 보인다(retryFiles)
+  const filesMissing = version && !activeRun ? missingOutputKeys(task, version.id, version.content, artifacts) : [];
+  // 끝내 실패한 그 판의 파일 만들기 — 예전엔 마지막 '초안 만들기' 결과만 보여 이 실패가 화면에 없었다
+  const failedPackage = filesMissing.length && version ? await ctx.store.getLatestRunForVersion(task.id, task.organization_id, 'package', version.id) : null;
+  // 끝나지 않은 실행(저장·복구가 건 파일 만들기 포함)이 먼저, 그다음 지금 판의 실패한 파일 만들기, 없으면 마지막 '파일 만들기' 결과
+  const run = activeRun ?? (failedPackage?.status === 'failed' ? failedPackage : currentRun);
   const review = version ? await ctx.store.listReviewItems(version.id, task.organization_id) : [];
   // 지금 판의 결과 파일 — 주 결과가 먼저(머리의 '내려받기'가 주 결과를 가리키게), 그다음 함께 만든 파일 순
   const currentize = (version?.content as { currentize?: CurrentizeContent } | null)?.currentize;
@@ -292,7 +301,7 @@ export async function getTaskDetail(ctx: WorkContext, actor: WorkActor, taskId: 
           appEvidence: storedAppEvidence(version.content),
           regulations: regulationsDto((version.content as { regulations?: RegulationContent } | null)?.regulations),
           // 뽑은 항목(접수·회의·인수인계) — 원문 인용·확인 표시 그대로
-          items: itemsDto((version.content as { items?: ItemsContent } | null)?.items),
+          items: itemsDto((version.content as { items?: ItemsContent } | null)?.items, task.workflow_key),
           // 대사 결과(거래·증빙·잔액) — 원자료 경로 없음
           settlement: (version.content as { settlement?: SettlementResult } | null)?.settlement ?? null,
           // 질문별 답변(근거·확인 표시)
@@ -306,6 +315,7 @@ export async function getTaskDetail(ctx: WorkContext, actor: WorkActor, taskId: 
     currentArtifacts: currentArtifacts.map(artifactDto),
     sources: sources.filter((s) => s.status !== 'failed' || s.failure_reason).map(sourceDto),
     run: run ? runDto(run) : null,
+    filesMissing,
     generatorMode: ctx.generatorMode,
     // 실제로 만드는 결과 파일 키(카탈로그 outputs 중 구현된 것 — 선택 산출물을 아직 안 만들면 빠진다)
     producedOutputs: order,
@@ -329,12 +339,14 @@ function currentizeDto(c: CurrentizeContent | undefined, warnings: unknown) {
   };
 }
 
-function itemsDto(c: ItemsContent | undefined) {
+function itemsDto(c: ItemsContent | undefined, workflowKey: string) {
   if (!c || c.schema !== 'items/1') return null;
   return {
     name: c.name,
     columns: c.columns,
     typeLabel: c.typeLabel,
+    // 구분 선택지 — 직원이 항목을 고칠 때(editItems)
+    typeOptions: [...(ITEMS_WORKFLOWS[workflowKey as ItemsWorkflowKey]?.spec.typeColumn.options ?? [])],
     items: c.items.map((i) => ({ id: i.id, type: i.type, values: i.values, sourceName: i.sourceName, quote: i.quote, flags: i.flags, notes: i.notes })),
     meta: c.meta,
     extra: c.extra ?? null,
@@ -390,6 +402,10 @@ export async function updateTaskMeta(ctx: WorkContext, actor: WorkActor, taskId:
   }
   const updated = await ctx.store.updateTaskIfRevision(task.id, task.organization_id, input.revision, patch);
   if (!updated) throw new WorkError('VERSION_CONFLICT', '그 사이 작업이 바뀌었습니다. 새로고침한 뒤 다시 저장해 주세요.', 409);
+  // 제목 바꾸기(2026-12-06 — 작업실 '이름 바꾸기') — 제목은 결과 파일 이름에 들어가므로 바꾼 사실을 남긴다(제목 글은 싣지 않음)
+  if (patch.title !== undefined && patch.title !== task.title) {
+    await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: 'task.renamed', details: {} });
+  }
   return updated;
 }
 
@@ -457,6 +473,56 @@ async function enqueuePackage(ctx: WorkContext, task: WorkTaskRow, versionId: st
     requestedBy: userId,
   });
   return run;
+}
+
+/** 검토 완료가 요구하는 결과 파일 키 — 선택 산출물은 빼고, 현행화 판은 주 결과 + 변경 내역표(파일 만들기와 같은 목록) */
+function requiredKeysFor(task: WorkTaskRow, content: unknown): string[] {
+  const impl = getWorkflowImpl(task.workflow_key);
+  if (!impl) return [];
+  const currentize = (content as { currentize?: CurrentizeContent } | null)?.currentize;
+  return currentize?.schema === 'currentize/1' ? [impl.documentOutputKey, CHANGE_LOG_KEY] : requiredOutputKeysOf(impl);
+}
+
+/** 지금 판에 아직 없는 결과 파일 키 */
+function missingOutputKeys(task: WorkTaskRow, versionId: string, content: unknown, artifacts: { document_version_id: string; output_key: string; validation_status: string }[]): string[] {
+  return requiredKeysFor(task, content).filter((k) => !artifacts.some((a) => a.document_version_id === versionId && a.output_key === k && a.validation_status === 'valid'));
+}
+
+/**
+ * 결과 파일만 다시 만들기(2026-12-06) — 직접 수정·AI 수정 적용·복구 뒤의 파일 만들기(package)는 요청 번호가 `pkg-{판 id}` 하나라
+ * 그 실행이 끝내 실패하면 같은 판의 파일을 다시 걸 길이 없었고(같은 번호는 그 실패한 실행을 돌려줌), 실패도 화면에 보이지 않았다 —
+ * 지금 판에 파일이 없어 내려받기·검토 완료가 막힌 채 남았다. 지금 판에 빠진 결과 파일이 있을 때만, 처리 중인 실행이 없을 때만,
+ * 모델을 부르지 않는 파일 만들기를 새 요청 번호로 다시 건다. 처음 만든(generate) 판의 확인 사항은 그 실행이 정한 그대로 둔다(opPackage).
+ */
+export async function retryFiles(ctx: WorkContext, actor: WorkActor, taskId: string, input: { baseVersion: unknown; idempotencyKey: unknown }) {
+  const { task } = await loadTask(ctx, actor, taskId, 'edit');
+  const key = cleanKey(input.idempotencyKey);
+  if (typeof input.baseVersion !== 'number') throw new WorkError('INVALID_INPUT', 'baseVersion이 필요합니다.');
+  if (task.status === 'archived') throw new WorkError('INVALID_INPUT', '보관된 작업은 바꿀 수 없습니다.', 409);
+  const cur = await currentVersionNumber(ctx, task);
+  if (!cur.id) throw new WorkError('INVALID_INPUT', '아직 만든 문서가 없습니다. 먼저 초안을 만들어 주세요.', 409);
+  if (input.baseVersion !== cur.number) throw new WorkError('VERSION_CONFLICT', '그 사이 문서가 바뀌었습니다. 새로고침해 주세요.', 409, { currentVersion: cur.number });
+  const [artifacts, active] = await Promise.all([ctx.store.listArtifacts(task.id, task.organization_id), ctx.store.getActiveRun(task.id, task.organization_id)]);
+  const missing = missingOutputKeys(task, cur.id, cur.content, artifacts);
+  if (!missing.length) return { run: null, unchanged: true };
+  const idempotencyKey = `pkg-r-${key}`.slice(0, 128);
+  // 같은 요청 번호(연속 클릭)는 그 실행을 그대로 돌려준다
+  if (active?.operation === 'package' && active.idempotency_key === idempotencyKey) return { run: runDto(active), unchanged: false };
+  if (active) throw new WorkError('INVALID_INPUT', '지금 처리 중인 실행이 있습니다. 끝난 뒤 다시 시도해 주세요.', 409);
+  const payload = { operation: 'package', versionId: cur.id, retry: key };
+  const { run, created } = await ctx.store.enqueueRun({
+    taskId: task.id,
+    organizationId: task.organization_id,
+    operation: 'package',
+    idempotencyKey,
+    payload,
+    payloadHash: hashPayload(payload),
+    baseVersion: 0,
+    inputVersionId: cur.id,
+    requestedBy: actor.userId,
+  });
+  if (created) await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: 'run.package.retried', details: { run_id: run.id, missing } });
+  return { run: runDto(run), unchanged: false };
 }
 
 /** 직접 수정 — 기준 판이 지금 판이어야 한다(아니면 409·최신 판 번호). 새 판 → 파일 만들기 실행 */
@@ -536,6 +602,66 @@ export async function applyChangeEdit(ctx: WorkContext, actor: WorkActor, taskId
   await ctx.store.setTaskStatus(task.id, task.organization_id, 'needs_review');
   const run = await enqueuePackage(ctx, task, v.id, actor.userId);
   await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: 'document.edited', details: { version: v.version, change: target.id, ...(acknowledge ? { acknowledged: true } : {}) } });
+  return { version: { id: v.id, version: v.version }, run: runDto(run), unchanged: false };
+}
+
+/**
+ * 뽑은 항목 고치기(2026-12-06) — 접수공문·회의·인수인계의 항목 표(처리표·후속조치표·업무 목록)에서 칸 값·구분을 고치거나 줄을 뺀다.
+ * 새 판 → 파일 만들기. 확인 사항은 고친 항목으로 다시 세고(itemsReview), 문서(HWPX) 칸 중 아직 항목에서 만든 글 그대로인 칸만
+ * 새 항목으로 다시 채운다(직원·AI가 고친 칸은 그대로).
+ */
+export async function editItems(ctx: WorkContext, actor: WorkActor, taskId: string, input: { baseVersion: unknown; itemId?: unknown; values?: unknown; type?: unknown; remove?: unknown }) {
+  const { task } = await loadTask(ctx, actor, taskId, 'edit');
+  if (typeof input.baseVersion !== 'number') throw new WorkError('INVALID_INPUT', 'baseVersion이 필요합니다.');
+  if (task.status === 'archived') throw new WorkError('INVALID_INPUT', '보관된 작업은 바꿀 수 없습니다.', 409);
+  const edit = parseItemEdit(input);
+  if (!edit) throw new WorkError('INVALID_INPUT', '고칠 항목과 값을 보내 주세요.');
+  const cur = await currentVersionNumber(ctx, task);
+  if (!cur.id) throw new WorkError('INVALID_INPUT', '아직 만든 문서가 없습니다. 먼저 파일을 만들어 주세요.', 409);
+  if (input.baseVersion !== cur.number) throw new WorkError('VERSION_CONFLICT', '그 사이 문서가 바뀌었습니다. 최신 판을 불러온 뒤 다시 저장해 주세요.', 409, { currentVersion: cur.number });
+  const content = (cur.content as { items?: ItemsContent } | null)?.items;
+  const wf = ITEMS_WORKFLOWS[task.workflow_key as ItemsWorkflowKey];
+  if (!wf || content?.schema !== 'items/1') throw new WorkError('INVALID_INPUT', '뽑은 항목이 있는 판이 아닙니다.');
+  const result = applyItemEdit({ items: content.items, extra: content.extra }, wf, edit);
+  if (!result.ok) throw new WorkError('INVALID_INPUT', result.message);
+  if (!result.state) return { version: null, run: null, unchanged: true };
+  const form = task.form as Record<string, unknown>;
+  const next: ItemsContent = {
+    ...content,
+    items: result.state.items,
+    extra: result.state.extra,
+    review: itemsReview(wf, { form, items: result.state.items, meta: content.meta, summary: content.summary, hasDepartmentMap: Boolean(content.extra) }, content.review),
+  };
+  // 문서 칸 — 옛 항목에서 만든 글 그대로인 칸만 새 항목의 글로(직원·AI가 고친 칸·잠근 칸은 그대로)
+  let fields = cur.fields;
+  if (wf.fieldValues && fields.length) {
+    const byId = (values: Record<string, string>) => {
+      const out: Record<string, { value: string }> = {};
+      for (const f of fields) if (values[f.label] !== undefined) out[f.id] = { value: values[f.label] };
+      return out;
+    };
+    const oldGen = byId(wf.fieldValues({ form, items: content.items, meta: content.meta, summary: content.summary }));
+    const newGen = byId(wf.fieldValues({ form, items: next.items, meta: next.meta, summary: next.summary }));
+    const probe = mergeGenerated(fields, oldGen, { origin: 'system', keepUserEdits: false });
+    const same = fields.filter((f) => oldGen[f.id] && !f.locked && !probe.changed.includes(f.id)).map((f) => f.id);
+    if (same.length) fields = mergeGenerated(fields, newGen, { origin: 'system', onlyIds: same }).fields;
+  }
+  const v = await ctx.store.saveVersion({
+    taskId: task.id,
+    organizationId: task.organization_id,
+    baseVersion: cur.number,
+    fields,
+    content: { ...(cur.content ?? {}), items: next },
+    templateVersionId: task.template_version_id,
+    origin: 'edit',
+    reason: result.summary.slice(0, 500),
+    actorId: actor.userId,
+    runId: null,
+    sourceIds: [],
+  });
+  await ctx.store.setTaskStatus(task.id, task.organization_id, 'needs_review');
+  const run = await enqueuePackage(ctx, task, v.id, actor.userId);
+  await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: 'document.edited', details: { version: v.version, item: edit.itemId, ...(edit.remove ? { removed: true } : {}) } });
   return { version: { id: v.id, version: v.version }, run: runDto(run), unchanged: false };
 }
 
@@ -703,7 +829,6 @@ export async function reviewTask(
  */
 export async function completionGate(ctx: WorkContext, task: WorkTaskRow) {
   const versionId = task.current_document_version_id!;
-  const impl = getWorkflowImpl(task.workflow_key);
   const [items, artifacts, version] = await Promise.all([
     ctx.store.listReviewItems(versionId, task.organization_id),
     ctx.store.listArtifacts(task.id, task.organization_id),
@@ -714,8 +839,8 @@ export async function completionGate(ctx: WorkContext, task: WorkTaskRow) {
   const needsCheck = currentize?.schema === 'currentize/1' ? currentize.changes.filter((c) => c.status === 'needs_check').length : 0;
   // 함께 만드는 파일이 여럿이면 모두 지금 판으로 있어야 한다(회의록 + 후속조치표 등). 선택 산출물(1쪽 요약)은 요구하지 않고,
   // 현행화 판은 파일 만들기와 같은 목록(주 결과 + 변경 내역표)
-  const keys = !impl ? [] : currentize?.schema === 'currentize/1' ? [impl.documentOutputKey, CHANGE_LOG_KEY] : requiredOutputKeysOf(impl);
-  const artifactReady = keys.length > 0 && keys.every((k) => artifacts.some((a) => a.document_version_id === versionId && a.output_key === k && a.validation_status === 'valid'));
+  const keys = requiredKeysFor(task, version?.content ?? null);
+  const artifactReady = keys.length > 0 && missingOutputKeys(task, versionId, version?.content ?? null, artifacts).length === 0;
   return { blocking, artifactReady, needsCheck };
 }
 
@@ -850,6 +975,34 @@ export async function deleteTask(ctx: WorkContext, actor: WorkActor, taskId: str
     type: 'task.deleted',
     details: { task_id: task.id, workflow: task.workflow_key, sources: sources.length, artifacts: artifacts.length, files_removed: filesRemoved },
   });
+  return { deleted: true, filesRemoved };
+}
+
+/**
+ * 원자료 지우기(2026-12-06) — 잘못 올린 파일(다른 부서 자료·같은 파일 두 번·개인정보가 든 파일)을 지울 길이 없어,
+ * 그 파일이 다음 초안 만들기마다 근거·취합에 들어갔고 작업을 통째로 지우는 것 말고는 빼낼 수 없었다.
+ * 고칠 수 있는 사람만, 처리 중인 실행이 없을 때만(실행이 고정한 원자료가 사라지지 않게). 이미 만든 판·결과 파일은 그대로이고
+ * 다음 '초안 다시 만들기'부터 빠진다. 행(근거 행 연쇄) → 저장소 원본·읽은 내용 순 — 저장소 삭제 실패는 사건에 남긴다.
+ */
+export async function deleteSource(ctx: WorkContext, actor: WorkActor, taskId: string, sourceId: string) {
+  const { task } = await loadTask(ctx, actor, taskId, 'edit');
+  if (task.status === 'archived') throw new WorkError('INVALID_INPUT', '보관된 작업은 바꿀 수 없습니다.', 409);
+  if (!/^[0-9a-f-]{36}$/i.test(sourceId)) throw new WorkError('NOT_FOUND', '원자료를 찾을 수 없습니다.', 404);
+  const source = await ctx.store.getSource(sourceId, task.organization_id);
+  if (!source || source.task_id !== task.id) throw new WorkError('NOT_FOUND', '원자료를 찾을 수 없습니다.', 404);
+  if (!(await ctx.store.deleteSourceIfIdle(source.id, task.id, task.organization_id))) {
+    throw new WorkError('VERSION_CONFLICT', 'AI가 처리하는 중에는 원자료를 지울 수 없습니다. 끝난 뒤 지워 주세요.', 409);
+  }
+  const paths = [source.storage_path, source.extract_path].filter((p): p is string => typeof p === 'string' && p.length > 0);
+  let filesRemoved = true;
+  try {
+    if (paths.length) await ctx.files.remove(paths);
+  } catch {
+    filesRemoved = false;
+  }
+  const fresh = await ctx.store.getTask(task.id, task.organization_id);
+  if (fresh) await refreshReadiness(ctx, fresh);
+  await ctx.store.insertEvent({ organizationId: task.organization_id, taskId: task.id, actorId: actor.userId, type: 'source.deleted', details: { source_id: source.id, purpose: source.purpose, files_removed: filesRemoved } });
   return { deleted: true, filesRemoved };
 }
 

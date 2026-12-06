@@ -120,6 +120,7 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
       query = memberIds.length ? query.or(`owner_id.eq.${q.userId},id.in.(${memberIds.join(',')})`) : query.eq('owner_id', q.userId);
       if (q.status?.length) query = query.in('status', q.status);
       if (q.workflowKey) query = query.eq('workflow_key', q.workflowKey);
+      if (q.titlePattern) query = query.ilike('title', q.titlePattern);
       if (q.before) query = query.or(`updated_at.lt.${q.before.updatedAt},and(updated_at.eq.${q.before.updatedAt},id.lt.${q.before.id})`);
       const { data, error } = await query.order('updated_at', { ascending: false }).order('id', { ascending: false }).limit(q.limit);
       if (error) fail(error);
@@ -192,6 +193,26 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
         .maybeSingle();
       if (error) fail(error);
       return (data as WorkTaskRow) ?? null;
+    },
+    async deleteSourceIfIdle(id, taskId, organizationId) {
+      // PostgREST로는 한 문장에 '도는 실행 없음'을 못 걸어 먼저 본다(작업 지우기와 같은 꼴)
+      const { count, error: runError } = await db
+        .from('work_runs')
+        .select('id', { count: 'exact', head: true })
+        .eq('task_id', taskId)
+        .eq('organization_id', organizationId)
+        .in('status', ['queued', 'running']);
+      if (runError) fail(runError);
+      if ((count ?? 0) > 0) return false;
+      const { data, error } = await db
+        .from('work_sources')
+        .delete()
+        .eq('id', id)
+        .eq('task_id', taskId)
+        .eq('organization_id', organizationId)
+        .select('id');
+      if (error) fail(error);
+      return (data ?? []).length > 0;
     },
     async deleteTaskIfIdle(id, organizationId) {
       // PostgREST로는 한 문장에 '도는 실행 없음'을 못 걸어, 먼저 보고 처리 중이 아닌 행만 지운다(작업자가 실행을 집으면 상태가 processing)
@@ -289,6 +310,20 @@ export function createSupabaseWorkStore(db = supabaseAdmin): WorkStore {
         .eq('task_id', taskId)
         .eq('organization_id', organizationId)
         .in('status', ['queued', 'running'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) fail(error);
+      return (data as WorkRunRow) ?? null;
+    },
+    async getLatestRunForVersion(taskId, organizationId, operation, versionId) {
+      const { data, error } = await db
+        .from('work_runs')
+        .select('*')
+        .eq('task_id', taskId)
+        .eq('organization_id', organizationId)
+        .eq('operation', operation)
+        .eq('input_document_version_id', versionId)
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();

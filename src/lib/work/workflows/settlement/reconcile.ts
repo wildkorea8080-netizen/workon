@@ -23,7 +23,7 @@ export interface SettleSource {
   warnings: string[];
 }
 
-export type TxFlag = 'canceled' | 'cancel_unpaired' | 'duplicate_candidate' | 'split_candidate' | 'unevidenced' | 'evidence_reused' | 'vat_diff' | 'unit_diff' | 'ocr_amount' | 'not_in_budget';
+export type TxFlag = 'canceled' | 'cancel_unpaired' | 'duplicate_candidate' | 'split_candidate' | 'unevidenced' | 'evidence_reused' | 'vat_diff' | 'unit_diff' | 'ocr_amount' | 'not_in_budget' | 'multi_evidence' | 'shared_evidence';
 export type EvFlag = 'unmatched' | 'duplicate_receipt' | 'ocr_amount' | 'amount_unread';
 
 export interface Transaction {
@@ -37,7 +37,7 @@ export interface Transaction {
   amount: number;
   evidenceNo: string;
   cancel: boolean;
-  /** 짝지은 증빙 id */
+  /** 짝지은 증빙 id(여러 증빙의 합으로 맞췄으면 'R2+R3') */
   evidenceId: string | null;
   /** 취소 짝(원거래 ↔ 취소 거래) */
   pairId: string | null;
@@ -141,6 +141,36 @@ export function parseReceiptText(text: string): { amount: number | null; date: s
 const squash = (s: string) => s.replace(/\s+/g, '').toLowerCase();
 const sameVendor = (a: string, b: string) => Boolean(a && b) && (squash(a) === squash(b) || squash(a).includes(squash(b)) || squash(b).includes(squash(a)));
 const dayDiff = (a: string | null, b: string | null) => (a && b ? Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000 : Infinity);
+
+/** 한 묶음에 넣을 수 있는 수·살펴볼 후보 수(C(12,4)=495 — 계산이 커지지 않게) */
+export const COMBO_MAX = 4;
+export const COMBO_POOL = 12;
+
+/** 합이 target과 꼭 같은 2~COMBO_MAX개 묶음 — **하나뿐일 때만** 돌려준다(여럿이면 어느 것인지 모른다 — 짐작하지 않음) */
+export function uniqueCombination<T>(pool: T[], amount: (x: T) => number, target: number): T[] | null {
+  const xs = pool.slice(0, COMBO_POOL);
+  let found: T[] | null = null;
+  let count = 0;
+  const pick: T[] = [];
+  const walk = (start: number, sum: number) => {
+    if (count > 1) return;
+    if (pick.length >= 2 && sum === target) {
+      count++;
+      found = [...pick];
+      return;
+    }
+    if (pick.length === COMBO_MAX) return;
+    for (let i = start; i < xs.length; i++) {
+      const next = sum + amount(xs[i]);
+      if (next > target) continue;
+      pick.push(xs[i]);
+      walk(i + 1, next);
+      pick.pop();
+    }
+  };
+  walk(0, 0);
+  return count === 1 ? found : null;
+}
 
 export function reconcile(input: { sources: SettleSource[]; period: string }): SettlementResult {
   const txs: Transaction[] = [];
@@ -295,6 +325,31 @@ export function reconcile(input: { sources: SettleSource[]; period: string }): S
     if (flag) t.flags.push(flag);
     if (hit.ocr) t.flags.push('ocr_amount');
   }
+  // ── 6-2. 여러 증빙을 합친 거래(1:N)·한 증빙을 나눈 거래(N:1) — 3일 안·거래처가 맞고 합이 꼭 같은 묶음이 하나뿐일 때만 ──
+  const vendorOk = (a: string, b: string) => !a || !b || sameVendor(a, b);
+  const freeEvidence = () => evidence.filter((e) => !e.transactionIds.length && e.amount !== null && e.amount > 0 && !e.flags.includes('duplicate_receipt'));
+  for (const t of live.filter((x) => x.flags.includes('unevidenced') && x.amount > 0)) {
+    const pool = freeEvidence().filter((e) => e.amount! < t.amount && dayDiff(e.date, t.date) <= 3 && vendorOk(e.vendor, t.vendor));
+    const combo = uniqueCombination(pool, (e) => e.amount!, t.amount);
+    if (!combo) continue;
+    t.flags = t.flags.filter((f) => f !== 'unevidenced');
+    t.flags.push('multi_evidence');
+    t.evidenceId = combo.map((e) => e.id).join('+');
+    for (const e of combo) e.transactionIds.push(t.id);
+    if (combo.some((e) => e.ocr)) t.flags.push('ocr_amount');
+  }
+  for (const e of freeEvidence()) {
+    const pool = live.filter((x) => x.flags.includes('unevidenced') && x.amount > 0 && x.amount < e.amount! && dayDiff(x.date, e.date) <= 3 && vendorOk(x.vendor, e.vendor));
+    const combo = uniqueCombination(pool, (x) => x.amount, e.amount!);
+    if (!combo) continue;
+    for (const x of combo) {
+      x.flags = x.flags.filter((f) => f !== 'unevidenced');
+      x.flags.push('shared_evidence');
+      x.evidenceId = e.id;
+      e.transactionIds.push(x.id);
+      if (e.ocr) x.flags.push('ocr_amount');
+    }
+  }
   for (const e of evidence) if (!e.transactionIds.length && !e.flags.includes('duplicate_receipt')) e.flags.push('unmatched');
 
   // ── 7. 예산 과목별 잔액 ──
@@ -326,6 +381,8 @@ export function reconcile(input: { sources: SettleSource[]; period: string }): S
   add('split_candidate', 'warning', 'SPLIT_CANDIDATE', '같은 거래처에 7일 안 여러 번 나눠 집행한 거래 — 분할 집행 기준에 맞는지 확인하세요:');
   add('evidence_reused', 'warning', 'EVIDENCE_REUSED', '이미 다른 거래에 쓴 증빙과 대응된 거래:');
   add('unevidenced', 'warning', 'UNEVIDENCED', '대응하는 증빙을 찾지 못한 거래:');
+  add('multi_evidence', 'warning', 'MULTI_EVIDENCE', '여러 증빙의 합으로 맞춘 거래 — 한 번에 결제한 묶음이 맞는지 확인하세요:');
+  add('shared_evidence', 'warning', 'SHARED_EVIDENCE', '한 증빙을 나눠 맞춘 거래(나눠 집행·분할 결제) — 같은 결제가 맞는지 확인하세요:');
   add('vat_diff', 'warning', 'VAT_DIFF', '증빙 금액이 부가세(10%)만큼 다른 거래 — 공급가액·합계 중 무엇을 집행했는지 확인하세요:');
   add('unit_diff', 'warning', 'UNIT_DIFF', '증빙 금액과 단위(원·천원)가 다른 거래:');
   add('ocr_amount', 'warning', 'OCR_AMOUNT', '글자 인식(OCR)으로 읽은 증빙 금액과 대응한 거래 — 원본 증빙으로 금액을 확인하세요:');
@@ -338,7 +395,7 @@ export function reconcile(input: { sources: SettleSource[]; period: string }): S
   if (unread.length) review.push({ severity: 'warning', code: 'EVIDENCE_AMOUNT_UNREAD', message: `금액을 읽지 못한 증빙 ${unread.length}건(${ids(unread)}) — 원본을 확인하세요.` });
   if (unreadable.length) review.push({ severity: 'warning', code: 'UNREADABLE_AMOUNT', message: `금액을 숫자로 읽지 못한 행 ${unreadable.length}개(${unreadable.slice(0, 3).map((u) => `${u.source} ${u.row}행`).join(', ')}) — 합에 넣지 않았습니다.` });
   review.push({ severity: 'info', code: 'SCOPE', message: `대사 결과일 뿐입니다 — 비용 인정 여부·지급·전표 입력은 담당자가 ${rules.length ? `적용 기준(${rules.join(', ')})에 따라 ` : ''}판단합니다.` });
-  notes.push(`정산 기간: ${input.period}`, '거래 ↔ 증빙: 증빙 번호가 같으면 먼저, 아니면 같은 금액·3일 안 날짜(거래처가 둘 다 있으면 같아야 함), 그다음 부가세 10%·천원 단위 차이', '취소 거래는 같은 금액·같은 거래처의 원거래와 짝지어 순액 0');
+  notes.push(`정산 기간: ${input.period}`, '거래 ↔ 증빙: 증빙 번호가 같으면 먼저, 아니면 같은 금액·3일 안 날짜(거래처가 둘 다 있으면 같아야 함), 그다음 부가세 10%·천원 단위 차이', '취소 거래는 같은 금액·같은 거래처의 원거래와 짝지어 순액 0', `그래도 남은 거래·증빙은 3일 안·같은 거래처에서 합이 꼭 같은 2~${COMBO_MAX}건 묶음이 하나뿐일 때만 여러 증빙 ↔ 한 거래, 한 증빙 ↔ 여러 거래로 맞춤(묶음이 여럿이면 짐작하지 않음)`);
 
   return {
     schema: 'settlement/1',
@@ -364,4 +421,6 @@ export const TX_FLAG_LABEL: Record<TxFlag, string> = {
   unit_diff: '단위 차이',
   ocr_amount: 'OCR 금액',
   not_in_budget: '예산표에 없는 과목',
+  multi_evidence: '여러 증빙 합',
+  shared_evidence: '한 증빙 나눔',
 };

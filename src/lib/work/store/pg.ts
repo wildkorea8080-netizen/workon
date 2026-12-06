@@ -129,6 +129,11 @@ export function createPgWorkStore(db: Pool): WorkStore {
         params.push(q.workflowKey);
         where += ` AND t.workflow_key = $${params.length}`;
       }
+      if (q.titlePattern) {
+        params.push(q.titlePattern);
+        // LIKE의 기본 이스케이프 글자는 '\' — fileNamePattern이 `%`·`_`·`\`를 그것으로 막았다
+        where += ` AND t.title ILIKE $${params.length}`;
+      }
       if (q.before) {
         params.push(q.before.updatedAt, q.before.id);
         where += ` AND (t.updated_at, t.id) < ($${params.length - 1}::timestamptz, $${params.length}::uuid)`;
@@ -163,6 +168,14 @@ export function createPgWorkStore(db: Pool): WorkStore {
           WHERE id = $1 AND organization_id = $2 AND owner_id = $3 RETURNING *`,
         [id, organizationId, fromOwnerId, toOwnerId, toDepartmentId],
       );
+    },
+    async deleteSourceIfIdle(id, taskId, organizationId) {
+      const { rowCount } = await db.query(
+        `DELETE FROM work_sources s WHERE s.id = $1 AND s.task_id = $2 AND s.organization_id = $3
+           AND NOT EXISTS (SELECT 1 FROM work_runs r WHERE r.task_id = s.task_id AND r.status IN ('queued','running'))`,
+        [id, taskId, organizationId],
+      );
+      return (rowCount ?? 0) > 0;
     },
     async deleteTaskIfIdle(id, organizationId) {
       const { rowCount } = await db.query(
@@ -220,6 +233,13 @@ export function createPgWorkStore(db: Pool): WorkStore {
         db,
         "SELECT * FROM work_runs WHERE task_id = $1 AND organization_id = $2 AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
         [taskId, organizationId],
+      );
+    },
+    async getLatestRunForVersion(taskId, organizationId, operation, versionId) {
+      return one<WorkRunRow>(
+        db,
+        'SELECT * FROM work_runs WHERE task_id = $1 AND organization_id = $2 AND operation = $3 AND input_document_version_id = $4 ORDER BY created_at DESC LIMIT 1',
+        [taskId, organizationId, operation, versionId],
       );
     },
     async claimRuns(worker, leaseSeconds, limit, runId = null) {

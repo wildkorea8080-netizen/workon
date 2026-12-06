@@ -10,7 +10,7 @@ import type { TaskDto } from '@/components/work/types';
 
 const FILTERS = ['', 'needs_review', 'processing', 'ready', 'draft', 'completed'];
 
-/** 내 작업함 — 내가 주인이거나 공유받은 작업만. 상태로 거르고 다음 쪽을 이어 본다 */
+/** 내 작업함 — 내가 주인이거나 공유받은 작업만. 상태·제목으로 거르고 다음 쪽을 이어 본다 */
 function TasksList() {
   const params = useSearchParams();
   const [status, setStatus] = useState(params.get('status') ?? '');
@@ -19,6 +19,13 @@ function TasksList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [unread, setUnread] = useState(false);
+  // 제목 찾기 — 치는 동안 0.3초 기다렸다 묻는다
+  const [text, setText] = useState('');
+  const [query, setQuery] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(text.trim()), 300);
+    return () => clearTimeout(t);
+  }, [text]);
   // 거르기를 빨리 바꾸면 늦게 온 앞 거르기의 응답을 버린다
   const requestSeq = useRef(0);
 
@@ -28,6 +35,7 @@ function TasksList() {
       setLoading(true);
       const q = new URLSearchParams({ limit: '20' });
       if (status) q.set('status', status);
+      if (query) q.set('q', query);
       if (next) q.set('cursor', next);
       const r = await api<{ items: TaskDto[]; nextCursor: string | null }>(`/api/work/tasks?${q}`);
       if (seq !== requestSeq.current) return;
@@ -43,7 +51,7 @@ function TasksList() {
       setItems((prev) => (next ? [...prev, ...r.data.items] : r.data.items));
       setCursor(r.data.nextCursor);
     },
-    [status]
+    [status, query]
   );
   useEffect(() => {
     void load(null);
@@ -52,6 +60,15 @@ function TasksList() {
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
       <PageTitle title="내 작업함" subtitle="내가 만든 작업과 공유받은 작업입니다." />
+      <input
+        type="search"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={60}
+        placeholder="작업 제목으로 찾기"
+        aria-label="작업 제목으로 찾기"
+        className="mb-3 w-full max-w-md rounded-lg border border-[#DCE3EC] bg-white px-3 py-2 text-[14px]"
+      />
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="상태로 거르기">
         {FILTERS.map((f) => (
           <button
@@ -66,7 +83,7 @@ function TasksList() {
       </div>
       <ErrorNote message={error} />
       <Card className="p-0 overflow-x-auto">
-        {!loading && items.length === 0 ? <div className="p-6 text-[15px] text-slate-600">{emptyListText(unread, '해당하는 작업이 없습니다.', '작업 목록을')}</div> : <TaskTable tasks={items} />}
+        {!loading && items.length === 0 ? <div className="p-6 text-[15px] text-slate-600">{emptyListText(unread, query ? `'${query}'이(가) 제목에 든 작업이 없습니다.` : '해당하는 작업이 없습니다.', '작업 목록을')}</div> : <TaskTable tasks={items} />}
       </Card>
       {cursor && (
         <button onClick={() => load(cursor)} className="mt-4 rounded-lg border border-[#DCE3EC] bg-white px-4 py-2 text-[14px] hover:border-[#003087]">

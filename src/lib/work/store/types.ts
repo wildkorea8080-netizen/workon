@@ -66,6 +66,8 @@ export interface TaskListQuery {
   userId: string;
   status?: string[];
   workflowKey?: string;
+  /** 제목에 든 글(ILIKE 꼴 — `%`·`_`·`\`는 이미 막은 것) */
+  titlePattern?: string;
   limit: number;
   /** updated_at|id 커서(이전 쪽의 마지막 행) */
   before?: { updatedAt: string; id: string } | null;
@@ -241,6 +243,8 @@ export interface WorkStore {
   getRun(id: string, organizationId: string): Promise<WorkRunRow | null>;
   /** 이 작업에서 아직 끝나지 않은(대기·처리 중) 가장 최근 실행 — 저장·복구가 건 파일 만들기를 다시 열어도 보이게 */
   getActiveRun(taskId: string, organizationId: string): Promise<WorkRunRow | null>;
+  /** 그 판을 입력으로 한 그 종류의 가장 최근 실행 — 끝내 실패한 파일 만들기를 화면에 보이려고 */
+  getLatestRunForVersion(taskId: string, organizationId: string, operation: WorkRunRow['operation'], versionId: string): Promise<WorkRunRow | null>;
   claimRuns(worker: string, leaseSeconds: number, limit: number, runId?: string | null): Promise<WorkRunRow[]>;
   heartbeat(runId: string, worker: string, leaseSeconds: number): Promise<boolean>;
   finishRun(runId: string, worker: string, status: 'succeeded' | 'failed', error: WorkRunError | null, result: Record<string, unknown> | null, retryDelaySeconds: number): Promise<string>;
@@ -265,6 +269,8 @@ export interface WorkStore {
   getSource(id: string, organizationId: string): Promise<WorkSourceRow | null>;
   listSources(taskId: string, organizationId: string): Promise<WorkSourceRow[]>;
   updateSource(id: string, organizationId: string, patch: Partial<WorkSourceRow>): Promise<void>;
+  /** 원자료 지우기 — 그 작업에 대기·처리 중 실행이 없을 때만(그 원자료의 근거 행은 연쇄 삭제). 지웠으면 참 */
+  deleteSourceIfIdle(id: string, taskId: string, organizationId: string): Promise<boolean>;
 
   // 양식 판
   findBuiltinTemplate(ref: string, sha256: string): Promise<TemplateVersionRow | null>;

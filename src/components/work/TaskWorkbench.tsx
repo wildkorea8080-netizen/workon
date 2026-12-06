@@ -26,6 +26,7 @@ import FormFields, { cleanForm, type FormState } from './FormFields';
 import CollectionView from './CollectionView';
 import CurrentizeView from './CurrentizeView';
 import TaskMembers from './TaskMembers';
+import TaskTitle from './TaskTitle';
 import type { ArtifactDto, FieldDto, RegulationEvidenceDto, RegulationsDto, RunDto, TaskDetailDto } from './types';
 
 /**
@@ -56,6 +57,7 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [run, setRun] = useState<RunDto | null>(null);
   const genKey = useRef<string | null>(null);
+  const filesFlight = useInFlight();
 
   const refresh = useCallback(async () => {
     const r = await api<TaskDetailDto>(`/api/work/tasks/${taskId}`);
@@ -118,6 +120,20 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
     await refresh();
   }
 
+  // 결과 파일만 다시 만들기 — 지금 판에 빠진 파일이 있고 처리 중이 아닐 때(모델을 부르지 않음)
+  async function retryFiles() {
+    if (!detail?.version) return;
+    setError(null);
+    const r = await api<{ run: RunDto | null; unchanged?: boolean }>(`/api/work/tasks/${taskId}/runs`, {
+      method: 'POST',
+      json: { operation: 'package', baseVersion: detail.version.version },
+      idempotencyKey: newIdempotencyKey(),
+    });
+    if (!r.ok) return setError(r.error.message);
+    if (r.data.run) await startRun(r.data.run);
+    else await refresh();
+  }
+
   if (!detail) {
     return (
       <div className="p-8">
@@ -154,6 +170,24 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
   }
 
   // 현행화 '대조' 보기 — 변경 하나에 올해 글, 또는 확인 필요를 '확인함'으로. 기준 판과 함께 보내 다른 화면이 먼저 고쳤으면 덮어쓰지 않는다(409)
+  // 뽑은 항목 고치기·빼기 — 새 판 + 파일 만들기
+  async function editItem(itemId: string, patch: { values?: Record<string, string>; type?: string; remove?: true }): Promise<boolean> {
+    if (!version) return false;
+    const r = await api<{ version: { version: number } | null; run: RunDto | null; unchanged: boolean }>(`/api/work/tasks/${taskId}/items`, {
+      method: 'PATCH',
+      json: { baseVersion: version.version, itemId, ...patch },
+    });
+    if (!r.ok) {
+      setError(r.error.message);
+      return false;
+    }
+    setError(null);
+    setNotice(r.data.version ? `${r.data.version.version}판으로 저장했습니다. 이 판의 파일을 만들고 있습니다.` : '바뀐 내용이 없습니다.');
+    if (r.data.run) void startRun(r.data.run);
+    await refresh();
+    return true;
+  }
+
   async function editChange(changeId: string, input: { after: string } | { acknowledge: true }) {
     if (!version) return;
     const r = await api<{ version: { version: number } | null; run: RunDto | null; unchanged: boolean }>(`/api/work/tasks/${taskId}/currentize`, {
@@ -175,7 +209,18 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
           <div className="text-[13px] text-slate-500">
             <Link href="/tasks" className="hover:underline">내 작업함</Link> · {task.workflowName}
           </div>
-          <h1 className="break-keep text-[22px] font-bold md:truncate">{task.title}</h1>
+          <TaskTitle
+            key={task.title}
+            taskId={taskId}
+            title={task.title}
+            revision={task.revision}
+            canEdit={task.access.edit}
+            busy={busy}
+            onSaved={(d) => {
+              setDetail(d);
+              setRun(d.run);
+            }}
+          />
           {task.app && <p className="mt-1 text-sm text-slate-500">작성 비서: {task.app.name} · 설정 {task.app.version}판{task.app.documentScope === 'selected-agent' ? ' · 이 비서 문서함으로 기관 문서 검색 제한' : ''}</p>}
         </div>
         <StatusBadge label={TASK_STATUS_LABEL[task.status] ?? task.status} tone={statusTone(task.status)} />
@@ -272,6 +317,19 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
 
         {/* 가운데 — 입력(만들기 전) 또는 결과 파일·문서 구조 */}
         <section className="order-1 lg:order-2 space-y-4 min-w-0">
+          {version && !busy && (detail.filesMissing?.length ?? 0) > 0 && (
+            <Card>
+              <h2 className="text-[16px] font-semibold">이 판의 결과 파일이 없습니다</h2>
+              <p className="mt-1 text-[14px] text-slate-600">
+                {filesMissingText(detail)} — 내려받기와 검토 완료는 파일이 있어야 합니다. 문서 내용은 그대로 두고 파일만 다시 만듭니다(AI를 다시 부르지 않음).
+              </p>
+              {task.access.edit && (
+                <button onClick={() => void filesFlight.run('files', retryFiles)} disabled={filesFlight.running !== null} className="mt-3 rounded-[10px] bg-ws-accent px-4 py-2 text-[14px] font-semibold text-white disabled:opacity-50">
+                  {filesFlight.running ? '다시 거는 중…' : '파일만 다시 만들기'}
+                </button>
+              )}
+            </Card>
+          )}
           {!version ? (
             <BeforeGenerate detail={detail} taskId={taskId} busy={busy} onGenerate={() => generate()} onSaved={refresh} setError={setError} />
           ) : detail.kind === 'collection' && version.collection ? (
@@ -284,7 +342,7 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
               {detail.currentArtifacts.length > 1
                 ? detail.currentArtifacts.map((a) => <PreviewCard key={a.id} artifact={a} canDownload={task.access.download} />)
                 : <PreviewCard artifact={current} canDownload={task.access.download} />}
-              {version.items && <ItemsView data={version.items} />}
+              {version.items && <ItemsView key={version.id} data={version.items} canEdit={task.access.edit} busy={busy} onEdit={editItem} />}
               {version.settlement && <SettlementView data={version.settlement} />}
               {version.qa && <QaView data={version.qa} />}
               {version.currentize && <CurrentizeView
@@ -339,6 +397,12 @@ export default function TaskWorkbench({ taskId }: { taskId: string }) {
       </div>
     </div>
   );
+}
+
+/** 빠진 결과 파일 이름 — 카탈로그 산출물 이름으로(현행화 변경 내역표 등 카탈로그에 없는 키는 '변경 내역표') */
+export function filesMissingText(detail: Pick<TaskDetailDto, 'filesMissing' | 'workflow'>): string {
+  const names = (detail.filesMissing ?? []).map((k) => detail.workflow.outputs.find((o) => o.key === k)?.label ?? (k === 'changeLog' ? '변경 내역표' : k));
+  return `빠진 파일: ${names.join(', ')}`;
 }
 
 function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: [T, string][]; label: string }) {
@@ -789,6 +853,17 @@ function SourceList({ detail, taskId, onChanged }: { detail: TaskDetailDto; task
   const purpose = uploadPurposeOf(setKey);
   const [picking, setPicking] = useState<{ id: string; label: string }[] | null>(null);
   const [legacy, setLegacy] = useState<{ kind: 'generated' | 'attachment'; id: string; label: string }[] | null>(null);
+  // 원자료 지우기 — 두 번 눌러 확인(확인 창이 막힌 브라우저), 처리 중에는 서버가 409
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const removeFlight = useInFlight();
+  const processing = detail.task.status === 'processing' || Boolean(detail.run && ['queued', 'running'].includes(detail.run.status));
+  async function removeSource(id: string) {
+    setErr(null);
+    const r = await api<{ deleted: boolean; filesRemoved: boolean }>(`/api/work/tasks/${taskId}/sources/${id}`, { method: 'DELETE' });
+    setConfirmDelete(null);
+    if (!r.ok) setErr(r.error.message);
+    await onChanged();
+  }
   async function openLegacy() {
     setErr(null);
     setPicking(null);
@@ -843,6 +918,17 @@ function SourceList({ detail, taskId, onChanged }: { detail: TaskDetailDto; task
               {s.status === 'ready' ? '읽음' : s.status === 'pending' ? '확인 전' : `읽지 못함 — ${s.failure_reason ?? ''}`} · {formatBytes(s.size_bytes)}
               {(s.summary as { truncated?: boolean } | null)?.truncated ? ' · 길어서 앞부분만 읽음' : ''}
             </div>
+            {detail.task.access.edit && !processing && (
+              confirmDelete === s.id ? (
+                <div className="mt-1 text-[12px]">
+                  <p className="text-slate-600">지우면 다음 초안 만들기부터 빠집니다(이미 만든 판·파일은 그대로).</p>
+                  <button type="button" disabled={removeFlight.running !== null} onClick={() => void removeFlight.run(s.id, () => removeSource(s.id))} className="mt-1 rounded bg-red-600 px-2 py-0.5 font-semibold text-white disabled:opacity-50">{removeFlight.running === s.id ? '지우는 중…' : '정말 지우기'}</button>
+                  <button type="button" onClick={() => setConfirmDelete(null)} className="ml-1 rounded border border-slate-300 px-2 py-0.5">취소</button>
+                </div>
+              ) : (
+                <button type="button" onClick={() => setConfirmDelete(s.id)} className="mt-1 text-[12px] text-red-700 hover:underline">지우기</button>
+              )
+            )}
           </li>
         ))}
       </ul>

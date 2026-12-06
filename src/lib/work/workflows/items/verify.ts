@@ -94,7 +94,7 @@ export function dateAppearsIn(iso: string, text: string): boolean {
 }
 
 /** 어떤 사건(접수·통보…)을 기준으로 한 기한 — 날짜가 사건에 달려 있어 확인이 필요하다. 주기('매월 5일')는 여기 들지 않는다 */
-const RELATIVE = /(이내|후\s|후$|부터|전까지|즉시|지체\s*없이|경과|익월|다음\s*달)/;
+export const RELATIVE = /(이내|후\s|후$|부터|전까지|즉시|지체\s*없이|경과|익월|다음\s*달)/;
 
 /** 비밀번호·계정 비밀 — '비밀번호: abc', 'PW=1234', 'ID/PW : a / b' 의 값 부분 */
 const SECRET = /((?:비밀\s*번호|패스\s*워드|암호|password|passwd|pwd|pw|비번|접속\s*키|api\s*key|토큰|token)\s*[:=：]\s*)(\S+)/gi;

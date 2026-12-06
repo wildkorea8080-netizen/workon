@@ -13,6 +13,8 @@ const won = (n: number | null): string => (n === null ? '확인 필요' : `${Mat
 
 const FLAG_LINES: [TxFlag, string][] = [
   ['unevidenced', '증빙을 찾지 못한 집행'],
+  ['multi_evidence', '여러 증빙의 합으로 맞춘 집행'],
+  ['shared_evidence', '한 증빙을 나눠 맞춘 집행'],
   ['duplicate_candidate', '중복 집행으로 보이는 건'],
   ['split_candidate', '분할 집행으로 보이는 건'],
   ['cancel_unpaired', '원거래를 찾지 못한 취소'],
