@@ -5,6 +5,14 @@
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
 - 그래서 앞으로 **`main`에 올리는 것 = 운영 배포**다. 운영 DB 마이그레이션이 먼저여야 하는 커밋은 적용 전에 `main`에 올리지 않는다. 커밋 메시지의 `[vercel skip]`은 **이 프로젝트에서 빌드를 막지 못했다**(6cc3e23을 푸시하자 Production 빌드가 또 잡혔다) — 문서만 고친 푸시도 운영을 같은 코드로 다시 배포한다는 뜻이니, 빌드를 피하려면 Vercel 프로젝트 설정의 Ignored Build Step을 따로 걸어야 한다. CLI promote 방식도 그대로 쓸 수 있다(둘 다 같은 운영 주소를 바꾼다 — 나중 것이 이긴다).
 
+## 2026-12-09(아침): 기관의 비서 수 상한 — 기본 세트는 세지 않음 — 마이그레이션 없음
+
+- 무엇: `organizations.max_agents`를 보이기만 하던 것을 지킨다(사용자 결정 — 기본 비서·앱 세트는 세지 않음). 공식·부서 비서 중 기본 세트가 아닌 것을 세어(`src/lib/agent-seats.ts`) 공식 비서 만들기·부서 비서 만들기·부서 비서로 올리기·나만의 비서 공식 승인에서 늘리기 전에 본다(닿으면 403 `AGENT_LIMIT`, 못 읽으면 503). 나만의 비서·시민 상담 비서는 세지 않고 기본 세트 설치는 막지 않는다. 슈퍼관리자 기관 상세의 비서 수도 같은 셈. `tests/batch-0408.test.ts`
+- 배포: `3a2afc1`(코드)·`cea23b1`(문서, 앞 배포 기록 `fda5948`도 함께 올라감) — 가지 Preview Ready(`dpl_FbhB3HkZdJqucH7LreNZXfsN7KJW`) 뒤 `main` 푸시 → `dpl_69SH96QUrjBYiNZERGKMy2rMx3qP`(production Ready, 운영 주소가 이 배포). 되돌릴 곳은 `dpl_CBNGck3KEEtb33zK9kRKrcvzUvZm`
+- 배포 전: 적용할 마이그레이션 없음, 시험 DB 다시 만든 뒤 `db:drift` 어긋남 없음, 타입 검사·전체 시험 5,979개 통과. 운영 두 기관을 읽기만 해서 셈 — 협회단체 상한 100·센 비서 0, 공공기관 상한 10·센 비서 4(둘 다 기본 세트 40) → 막히는 기관 없음
+- 배포 뒤: 로그인 없는 `POST /api/chat`·`/api/work/tasks`·`POST /api/agents`·`…/promote` 401·`/login` 200, 응답 `X-Vercel-Id` icn1. 앱 예약 실행기 심장 박동·pg_net 200, 최근 30분 critical·error 없음
+- 못 본 것: 운영에서 상한에 닿게 만들어 보지는 않음(시험 데이터 필요)
+
 ## 2026-12-06(밤 2): 업무 작업 덧붙인 기능 여섯 — 기한·보관·실행 사용량 예약·관리자 실패 실행·기관 양식 칸 이름·취합 원본 칸 주소 — 마이그레이션 없음
 
 - 무엇: ① 작업 기한(새 작업·작업실·목록 '기한' 칸, 확인할 일 '기한이 다가온 업무 작업', 내 작업함 '기한 임박') ② 보관·풀기(`PATCH /api/work/tasks/[id] { archived }`, '전체'에서 빼고 '보관함'으로) ③ 초안 만들기·AI 수정 실행의 사용량 예약(앱 실행과 같은 `usage_reservations`, A26) ④ 관리자 '최근 실패한 업무 실행'(`GET /api/admin/work-failed-runs`, 제목·원문 없음) ⑤ 기관 양식 칸 이름 고치기(`manifest.labels`) ⑥ 엑셀·CSV 표의 원래 자리 → 자료 취합 '원본 대응'의 원본 칸 주소. `tests/batch-0403~0407.test.ts`
