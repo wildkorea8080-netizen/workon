@@ -40,7 +40,7 @@ describe('화면·API(원본)', () => {
   it('슈퍼관리자 기관 상세 — 상한 판정과 같은 수, 비서 수, DB 토큰 합, 못 읽으면 null', () => {
     const api = readFileSync('src/app/api/super/organizations/[id]/route.ts', 'utf8');
     expect(api).toContain('seatDeps().activeUsers(params.id).catch(() => null)');
-    expect(api).toContain(".from('agents').select('id', { count: 'exact', head: true })");
+    expect(api).toContain('countedAgents(params.id, (org as { type?: string | null }).type ?? null).catch(() => null)');
     expect(api).toContain("rpc('organization_chat_tokens'");
     expect(api).toContain('agent_count: agentCount');
     expect(api).not.toContain('pagedRows');
@@ -48,7 +48,7 @@ describe('화면·API(원본)', () => {
     expect(page).toContain('pctOf(org.agent_count, org.max_agents)');
     expect(page).not.toContain('(org.departments ?? []).length)');
     expect(page).not.toContain('current_agents');
-    expect(page).toContain('비서(표시만 — 상한을 아직 막지 않음)');
+    expect(page).toContain('비서(기본 세트 빼고)');
     expect(page).toContain("(n === null ? '—' : fmtN(n))");
   });
 });

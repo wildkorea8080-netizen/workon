@@ -266,7 +266,7 @@ function OverviewTab({ org, onRefresh, onToast, onSuspend }: { org: any; onRefre
       <div className="bg-[#1E293B] border border-slate-700/50 rounded-2xl p-6 space-y-5">
         <h3 className="text-sm font-bold text-white">한도 현황</h3>
         <LimitBar label="사용자(활성 — 상한을 넘으면 새 계정을 만들지 못함)" current={org.user_count ?? null} max={org.max_users ?? 0} unit="명" pct={userPct}  color={progressColor(userPct)} />
-        <LimitBar label="비서(표시만 — 상한을 아직 막지 않음)" current={org.agent_count ?? null} max={org.max_agents ?? 0} unit="개" pct={agentPct} color={progressColor(agentPct)} />
+        <LimitBar label="비서(기본 세트 빼고)" current={org.agent_count ?? null} max={org.max_agents ?? 0} unit="개" pct={agentPct} color={progressColor(agentPct)} />
         <LimitBar label="이번달 토큰"  current={org.tokens_this_month ?? null}     max={org.monthly_token_limit ?? 0}  unit=""   pct={tokenPct} color={progressColor(tokenPct)} fmtFn={fmt} />
       </div>
 

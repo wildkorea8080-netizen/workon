@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSuperAdminFromRequest } from '@/lib/super-auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { seatDeps } from '@/lib/user-seats';
+import { countedAgents } from '@/lib/agent-seats';
 import { kstMonthStart } from '@/lib/kst-time';
 import { writeAuditRow } from '@/lib/audit-write';
 import { contractToRestore, reportContractSync, type ContractLite } from '@/lib/contract-sync';
@@ -146,11 +147,8 @@ export async function GET(
     // 못 읽은 값은 null — 0으로 보이면 '여유 있음'으로 읽힌다
     const [userCount, agentCount, tokens] = await Promise.all([
       seatDeps().activeUsers(params.id).catch(() => null),
-      (async () => {
-        const { count, error: e } = await supabaseAdmin.from('agents').select('id', { count: 'exact', head: true })
-          .eq('organization_id', params.id).is('deleted_at', null);
-        return e || typeof count !== 'number' ? null : count;
-      })().catch(() => null),
+      // 비서는 상한 판정과 같은 수(2026-12-09 — 공식·부서 비서 중 기본 세트가 아닌 것, `agent-seats.ts`)
+      countedAgents(params.id, (org as { type?: string | null }).type ?? null).catch(() => null),
       (async () => {
         const { data, error: e } = await supabaseAdmin.rpc('organization_chat_tokens', { p_organization_id: params.id, p_from: kstMonthStart().toISOString() });
         return e ? null : Number(data ?? 0);

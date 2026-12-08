@@ -11,6 +11,7 @@ import { jsonError, knownIds, validateModelForOrganization } from '@/lib/agent-r
 import { withoutAppDraft } from '@/lib/apps/draft';
 import { canUseAgent, isSharedByDepartment, isSharedEditor, isSharedWith, type AgentAccessInfo } from '@/lib/agent-permissions';
 import { writeUsageLog } from '@/lib/assistant/persist';
+import { agentSeatErrorBody, checkAgentSeats } from '@/lib/agent-seats';
 
 /** 목록에는 시험 판(0053)을 싣지 않는다 — 고칠 수 없는 사람에게 배포 전 설정이 가지 않게(시험 판은 편집 창 GET /api/agents/[id]만) */
 const listRows = (rows: Array<Record<string, unknown>> | null) => (rows ?? []).map(withoutAppDraft);
@@ -276,6 +277,10 @@ export async function POST(request: NextRequest) {
 
     const modelError = await validateModelForOrganization(split.settings.model_id, actor.organizationId);
     if (modelError) return jsonError(modelError, 400);
+
+    // 비서 수 상한(2026-12-09 — 기본 세트는 세지 않음)
+    const seats = await checkAgentSeats(actor.organizationId);
+    if (!seats.ok) return NextResponse.json(agentSeatErrorBody(seats), { status: seats.status });
 
     const { data: agent, error } = await supabaseAdmin
       .from('agents')

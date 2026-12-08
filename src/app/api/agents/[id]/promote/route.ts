@@ -4,6 +4,7 @@ import { getActorScope } from '@/lib/actor-scope';
 import { canPromoteToDepartment } from '@/lib/agent-permissions';
 import { loadAgentAccess, changeAgentTier } from '@/lib/agent-store';
 import { jsonError } from '@/lib/agent-route-helpers';
+import { agentSeatErrorBody, checkAgentSeats } from '@/lib/agent-seats';
 
 /**
  * 나만의 비서를 부서 비서로 올린다 — 사본을 만들지 않고 그 비서를 옮긴다(결정 1).
@@ -20,6 +21,10 @@ export async function POST(_request: NextRequest, { params }: { params: { id: st
     const agent = await loadAgentAccess(params.id);
     if (!agent || agent.deleted_at) return jsonError('비서를 찾을 수 없습니다.', 404);
     if (!canPromoteToDepartment(agent, actor)) return jsonError('본인의 나만의 비서만 부서 비서로 올릴 수 있습니다.', 403);
+
+    // 부서 비서가 되면 기관의 비서 수 상한에 든다(2026-12-09)
+    const seats = await checkAgentSeats(actor.organizationId);
+    if (!seats.ok) return NextResponse.json(agentSeatErrorBody(seats), { status: seats.status });
 
     const result = await changeAgentTier({
       agentId: params.id,

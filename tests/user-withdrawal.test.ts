@@ -294,7 +294,7 @@ describe('연결 지점 (원본 확인)', () => {
       'src/app/api/users/route.ts',
       'src/app/api/super/accounts/users/route.ts',
       'src/app/api/super/organizations/[id]/users/route.ts',
-      'src/app/api/super/organizations/[id]/route.ts',
+      'src/lib/user-seats.ts', // 슈퍼관리자 기관 상세의 사용자 수는 seatDeps().activeUsers로 센다
     ]) {
       expect(readFileSync(f, 'utf8'), f).toContain(".is('deleted_at', null)");
     }

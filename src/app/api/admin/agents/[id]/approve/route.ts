@@ -4,6 +4,7 @@ import { getActorScope } from '@/lib/actor-scope';
 import { canApproveOfficial, type AgentVisibility } from '@/lib/agent-permissions';
 import { loadAgentAccess, changeAgentTier } from '@/lib/agent-store';
 import { jsonError } from '@/lib/agent-route-helpers';
+import { agentSeatErrorBody, checkAgentSeats } from '@/lib/agent-seats';
 
 export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
   try {
@@ -38,6 +39,12 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
         requestedVersion: agent.approval_version,
         currentVersion: agent.version,
       });
+    }
+
+    // 나만의 비서가 공식이 되면 기관의 비서 수 상한에 든다(2026-12-09 — 부서 비서는 이미 센 것)
+    if (agent.tier === 'personal') {
+      const seats = await checkAgentSeats(actor.organizationId);
+      if (!seats.ok) return NextResponse.json(agentSeatErrorBody(seats), { status: seats.status });
     }
 
     const result = await changeAgentTier({

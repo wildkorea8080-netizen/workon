@@ -3,6 +3,7 @@ import { BAD_BODY_MESSAGE, readJsonObject } from '@/lib/request-body';
 import { getServerAuthSession } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { getActorScope } from '@/lib/actor-scope';
+import { agentSeatErrorBody, checkAgentSeats } from '@/lib/agent-seats';
 import { splitAgentBody } from '@/lib/agent-patch';
 import {
   jsonError,
@@ -73,6 +74,12 @@ export async function POST(request: NextRequest) {
     // 화면에서 걸러 보내더라도 그건 표시일 뿐이다. 실제 제한은 여기서 건다.
     const scopeError = await checkCapabilityScope(tier, capabilities, actor.departmentId);
     if (scopeError) return jsonError(scopeError, 403);
+
+    // 부서 비서는 기관의 비서 수 상한에 든다(2026-12-09 — 나만의 비서는 세지 않음)
+    if (tier === 'department') {
+      const seats = await checkAgentSeats(actor.organizationId);
+      if (!seats.ok) return NextResponse.json(agentSeatErrorBody(seats), { status: seats.status });
+    }
 
     const { data: agent, error } = await supabaseAdmin
       .from('agents')
