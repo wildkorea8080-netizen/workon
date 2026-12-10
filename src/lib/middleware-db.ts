@@ -283,7 +283,12 @@ export async function userSessionVerdict(
 ): Promise<SessionVerdict> {
   const key = typeof token.sub === 'string' ? token.sub : '';
   const hit = cache.get(key);
-  let status: Exclude<UserStatus, { kind: 'error' }> | null = hit && now - hit.at < SUPER_STATUS_TTL_MS ? hit.status : null;
+  // 기억한 값보다 나중에 로그인한 토큰이면 다시 읽는다(2026-12-10 — 운영에서 찾음): 임시 비밀번호로 들어와 비밀번호를 바꾸고 곧바로
+  // 다시 로그인하면, 30초 기억 속의 옛 값(비밀번호를 바꿔야 함)으로 비밀번호 바꾸기 화면에 다시 묶여 '로그인이 안 된다'로 보였다.
+  // 슈퍼관리자(`superAdminActive`의 newerToken)와 같은 규칙
+  const loginMs = typeof token.authAt === 'number' ? token.authAt : typeof token.iat === 'number' ? token.iat * 1000 : null;
+  const newerToken = Boolean(hit && loginMs !== null && hit.at < loginMs);
+  let status: Exclude<UserStatus, { kind: 'error' }> | null = hit && !newerToken && now - hit.at < SUPER_STATUS_TTL_MS ? hit.status : null;
   if (!status) {
     const read1 = await read(token.sub);
     if (read1.kind === 'error') {
