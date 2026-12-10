@@ -1,5 +1,15 @@
 # 운영 배포: 업무 앱 중심 첫 화면
 
+
+## 2026-12-10(오전): 초대할 이메일이 이미 가입돼 있으면 막기 — 마이그레이션 없음
+
+- 계기: 운영에서 새 기관(한국식품산업협회)의 관리자 초대 이메일이 이미 다른 기관의 관리자 계정이라, 초대받은 사람이 가입 단계에서야 '이미 가입된 이메일'로 막혔다(초대 화면은 이메일을 바꿀 수 없음).
+- 코드: `66b1eca`(fix)·`9d991e4`(docs) — 새 기관 등록·슈퍼관리자 '새 초대 링크 생성'이 만들기 전에 `checkInviteEmail`로 보고 409(어느 기관인지)·못 읽으면 503, 초대 가입의 같은 거절은 다른 이메일로 다시 초대를 청하라고 안내.
+- 배포 전: 운영 실행기 heartbeat·pg_net 200×36·critical/error 없음, 적용할 마이그레이션 없음(0140), `db:drift` 어긋남 없음, tsc 0, 전체 시험 562파일 5,990개 통과.
+- Preview `dpl_2Qq1bxJ7YBHfTYiSqsGyCB2tKKqB` Ready → `main` fast-forward → 운영 `dpl_5ciBsTkPpqtoi5BaPbXGhTZeEHax` Ready.
+- 배포 뒤: 슈퍼관리자 기관 등록·초대·대화 API 401, `/login`·`/signup` 200, 응답 icn1, 깨진 초대로 가입하면 '유효하지 않은 초대 링크', heartbeat 정상·pg_net 200·critical/error 없음.
+- 확인 못 한 것: 실제 슈퍼관리자 로그인으로 이미 가입된 이메일 등록이 막히는지는 눌러 보지 않음. 막힌 한국식품산업협회의 쓰지 않은 초대는 7일 뒤 만료(지우지 않음).
+
 ## 주의: GitHub 연동 — `main` 푸시가 곧 운영 배포다
 
 - 2026-11-02 14:xx KST `feat/s6-1-currentize`를 푸시하고 `main`을 같은 커밋으로 fast-forward 푸시했더니 Vercel GitHub 연동이 **`main` 푸시마다 Production 배포를 만들어 Ready가 되면 운영 주소에 자동으로 붙였다**(`dpl_BYYmTTAhuh9fa232L7yES54RyogA`, 56205e4 — 바로 전 CLI 배포와 같은 코드 + 문서 커밋. 가지 푸시는 Preview 빌드). 그 전까지 운영은 CLI `--skip-domain` 빌드 → promote로만 올렸고 `main`은 10-30에 멈춰 있어 이 길이 잠들어 있었다.
