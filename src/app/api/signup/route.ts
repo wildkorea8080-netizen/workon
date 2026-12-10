@@ -5,7 +5,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import type { ApiResponse } from '@/lib/db';
 import { claimInvitation, invitationEmailMatches, isInvitationClaimError, releaseInvitation, INVITATION_CLAIM_UNAVAILABLE } from '@/lib/invitation-claim';
 import { checkUserSeats, seatErrorBody } from '@/lib/user-seats';
-import { authErrorMessage } from '@/lib/auth-error-text';
+import { authErrorMessage, INVITE_EMAIL_TAKEN_MESSAGE, isAlreadyRegisteredAuthError } from '@/lib/auth-error-text';
 import { APP_URL } from '@/lib/config';
 import { isStoppedOrgStatus } from '@/lib/org-status';
 import { SIGNUP_READ_FAILED_MESSAGE, STOPPED_ORG_SIGNUP_MESSAGE, departmentOrgRejection, departmentOrgState } from '@/lib/signup-org';
@@ -225,7 +225,7 @@ export async function POST(request: Request) {
         // Auth 원문(영문)은 서버 기록에만(2026-11-17)
         console.warn('[signup] createUser failed', authErr.status ?? '', authErr.code ?? '');
         return NextResponse.json<ApiResponse<null>>(
-          { ok: false, error: { message: authErrorMessage(authErr) } },
+          { ok: false, error: { message: isAlreadyRegisteredAuthError(authErr) ? INVITE_EMAIL_TAKEN_MESSAGE : authErrorMessage(authErr) } },
           { status: 400 }
         );
       }

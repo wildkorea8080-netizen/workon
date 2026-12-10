@@ -20,6 +20,7 @@ function builder(table: string) {
   return b;
 }
 
+vi.mock('@/lib/invite-email-check', () => ({ checkInviteEmail: vi.fn(async () => ({ ok: true })) }));
 vi.mock('@/lib/supabaseAdmin', () => ({ supabaseAdmin: { from: (t: string) => builder(t), auth: { admin: {} } } }));
 vi.mock('@/lib/super-auth', () => ({ getSuperAdminFromRequest: () => ({ sub: 'admin-1' }) }));
 vi.mock('@/lib/audit-write', () => ({ writeAuditRow: async () => true }));

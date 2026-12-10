@@ -24,6 +24,7 @@ vi.mock('@/lib/audit-write', () => ({ writeAuditRow: vi.fn(async () => true) }))
 vi.mock('@/lib/logger', () => ({ logSystem: vi.fn(async () => {}) }));
 vi.mock('@/lib/install-presets', () => ({ installPresetAgents: vi.fn(async () => ({ installed: 0, skipped: 0, categories: 0 })) }));
 vi.mock('@/lib/org-chat-tokens', () => ({ orgChatTokens: vi.fn(async () => new Map()) }));
+vi.mock('@/lib/invite-email-check', () => ({ checkInviteEmail: vi.fn(async () => ({ ok: true })) }));
 vi.mock('@/lib/contract-sync', () => ({
   reportContractSync: vi.fn(async (stage: string) => { state.syncStages.push(stage); return `경고:${stage}`; }),
 }));

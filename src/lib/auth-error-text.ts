@@ -6,6 +6,19 @@
  */
 export const AUTH_GENERIC_MESSAGE = '회원가입 중 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.';
 
+/**
+ * 초대 링크로 가입하는데 이메일이 이미 가입돼 있을 때(2026-12-10) — 초대 화면은 이메일을 바꿀 수 없어
+ * '로그인 페이지를 이용하세요'는 막다른 안내였다(로그인하면 원래 기관으로 들어간다). 초대한 사람에게 다른 이메일을 청하게 한다.
+ */
+export const INVITE_EMAIL_TAKEN_MESSAGE =
+  '이 이메일은 이미 다른 기관(또는 이 기관)에 가입되어 있어 이 초대로 가입할 수 없습니다. 한 계정은 한 기관에만 속합니다 — 초대한 담당자에게 다른 이메일로 다시 초대해 달라고 요청하세요.';
+
+export function isAlreadyRegisteredAuthError(err: unknown): boolean {
+  const raw = typeof err === 'string' ? err : (err as { message?: unknown } | null)?.message;
+  const m = typeof raw === 'string' ? raw.toLowerCase() : '';
+  return m.includes('already registered') || m.includes('already been registered') || m.includes('already exists');
+}
+
 export function authErrorMessage(err: unknown): string {
   const raw = typeof err === 'string' ? err : (err as { message?: unknown } | null)?.message;
   const m = typeof raw === 'string' ? raw.toLowerCase() : '';

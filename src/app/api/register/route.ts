@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { claimInvitation, isInvitationClaimError, releaseInvitation, INVITATION_CLAIM_UNAVAILABLE } from '@/lib/invitation-claim';
 import { checkUserSeats, seatErrorBody } from '@/lib/user-seats';
 import { SIGNUP_READ_FAILED_MESSAGE, departmentOrgRejection, departmentOrgState } from '@/lib/signup-org';
+import { INVITE_EMAIL_TAKEN_MESSAGE } from '@/lib/auth-error-text';
 
 export async function POST(request: NextRequest) {
   try {
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
 
     if (existingUser) {
       return NextResponse.json(
-        { ok: false, error: { message: '이미 가입된 이메일입니다.' } },
+        { ok: false, error: { message: INVITE_EMAIL_TAKEN_MESSAGE } },
         { status: 400 }
       );
     }

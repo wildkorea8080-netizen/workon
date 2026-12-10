@@ -12,6 +12,7 @@ import { parseOrgCreateInput } from '@/lib/org-create-input';
 import { orgChatTokens } from '@/lib/org-chat-tokens';
 import { kstMonthStart } from '@/lib/kst-time';
 import { searchTerm } from '@/lib/postgrest-search';
+import { checkInviteEmail } from '@/lib/invite-email-check';
 
 export const dynamic = 'force-dynamic';
 
@@ -108,6 +109,11 @@ export async function POST(request: NextRequest) {
     } = parsed.value;
     // slug 형식 — 기관 관리자 '기관 정보'와 같은 규칙(2026-11-17, `org-slug.ts`)
     const orgSlug = parsed.value.slug;
+
+    // 관리자 이메일이 이미 가입된 계정이면 기관을 만들지 않는다(2026-12-10, `invite-email-check.ts`) — 예전엔 기관·초대를 만들고
+    // 초대받은 사람이 가입할 때에야 '이미 가입된 이메일'로 막혔다(한 계정은 한 기관)
+    const emailCheck = await checkInviteEmail(adminEmail);
+    if (!emailCheck.ok) return NextResponse.json({ ok: false, error: emailCheck.message }, { status: emailCheck.status });
 
     // slug 중복 — 기관 로그인 경로(organizations.slug, 0020 유일)와 기본 부서 slug 둘 다
     const [{ data: existingOrg, error: orgSlugErr }, { data: existingDept, error: deptSlugErr }] = await Promise.all([

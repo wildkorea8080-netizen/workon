@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { dbErrorText } from '@/lib/db-error-text';
 import { writeAuditRow } from '@/lib/audit-write';
 import { APP_URL } from '@/lib/config';
+import { checkInviteEmail } from '@/lib/invite-email-check';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +52,10 @@ export async function POST(request: NextRequest, { params }: { params: { id: str
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ ok: false, error: '초대할 이메일을 확인해 주세요.' }, { status: 400 });
   // 역할은 둘 중 하나만(2026-11-17 — 예전엔 아무 글이나 초대 역할로 저장했다)
   if (role !== 'ADMIN' && role !== 'USER') return NextResponse.json({ ok: false, error: '역할은 ADMIN 또는 USER만 됩니다.' }, { status: 400 });
+
+  // 이미 가입된 이메일이면 초대를 만들지 않는다(2026-12-10, `invite-email-check.ts`) — 가입에서야 막혀 막다른 초대가 남았다
+  const emailCheck = await checkInviteEmail(email);
+  if (!emailCheck.ok) return NextResponse.json({ ok: false, error: emailCheck.message }, { status: emailCheck.status });
 
   // 기관의 최상위 부서(가장 먼저 만든 것)로 — 예전엔 아무 부서 하나(순서 없음)였고, 부서가 없으면 소속 없는 초대를 만들어
   // 가입에서 거절됐다(2026-11-12부터 소속 없는 초대는 거절)
