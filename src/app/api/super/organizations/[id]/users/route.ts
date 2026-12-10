@@ -4,6 +4,7 @@ import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { pagedRows } from '@/lib/paged-select';
 import { dbErrorText } from '@/lib/db-error-text';
 import { orIlike, searchTerm } from '@/lib/postgrest-search';
+import { accountLocks, lockReadDeps } from '@/lib/sign-in-throttle';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     const pageOf = (a: number, b: number, w: boolean) => {
       let q = supabaseAdmin
         .from('users')
-        .select('id, email, full_name, role, position, department_id, created_at, updated_at, is_super_admin', w ? { count: 'exact' } : undefined)
+        .select('id, email, full_name, role, position, department_id, created_at, updated_at, is_super_admin, is_active', w ? { count: 'exact' } : undefined)
         .in('department_id', deptIds)
         .is('deleted_at', null) // 삭제(탈퇴)한 계정은 행만 남아 있다 (0047)
         .order('created_at', { ascending: false })
@@ -46,9 +47,12 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
     const { data: users, error } = await pagedRows<any>(pageOf);
     if (error) throw error;
 
+    // 로그인 잠김 — 계정 관리와 같은 셈(2026-12-10, 기관 상세에서도 잠금 풀기·비밀번호 재발급). 못 읽으면 표시만 빠진다
+    const locks = await accountLocks(lockReadDeps(), 'user', (users ?? []).map((u: any) => u.email)).catch(() => new Map<string, string>());
     const enriched = (users ?? []).map((u: any) => ({
       ...u,
       department_name: u.department_id ? (deptNameMap[u.department_id] ?? '—') : '—',
+      sign_in_locked_until: locks.get(u.email) ?? null,
     }));
 
     return NextResponse.json({ ok: true, data: enriched });

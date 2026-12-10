@@ -14,6 +14,7 @@ import { orgSignInPath } from '@/lib/org-slug';
 import { PLANS } from '@/lib/plans';
 import { orgStatusLabel, orgSuspendConfirmText, requestOrgStatusChange } from '@/lib/org-status';
 import { emptyListText, fetchOkJson, requestJson, serverErrorText } from '@/lib/ok-json';
+import { lockUntilLabel } from '@/lib/sign-in-lock-spec';
 
 type Tab = 'overview' | 'users' | 'usage' | 'apikeys' | 'contracts';
 
@@ -155,7 +156,7 @@ export default function OrgDetailPage() {
 
       {/* 탭 콘텐츠 */}
       {tab === 'overview'  && <OverviewTab  org={org} onRefresh={fetchOrg} onToast={showToast} onSuspend={() => handleStatusChange('suspended')} />}
-      {tab === 'users'     && <UsersTab     orgId={id} />}
+      {tab === 'users'     && <UsersTab     orgId={id} onToast={showToast} />}
       {tab === 'usage'     && <UsageTab     orgId={id} />}
       {tab === 'apikeys'   && <ApiKeysTab   orgId={id} onToast={showToast} />}
       {tab === 'contracts' && <ContractsTab orgId={id} onToast={showToast} />}
@@ -390,8 +391,14 @@ function LimitBar({ label, current, max, unit, pct, color, fmtFn }: {
 }
 
 // ─── 2. 사용자 탭 ────────────────────────────────────────────
-function UsersTab({ orgId }: { orgId: string }) {
+function UsersTab({ orgId, onToast }: { orgId: string; onToast: (m: string) => void }) {
   const [users, setUsers]   = useState<any[]>([]);
+  // 비밀번호 재발급·잠금 풀기(2026-12-10) — 계정 관리 화면과 같은 API. 재발급은 두 번 눌러 확인(확인 창이 막힌 브라우저),
+  // 새 비밀번호는 이 화면에 한 번만 보인다(저장하지 않음)
+  const [armedReset, setArmedReset] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [resetInfo, setResetInfo] = useState<{ email: string; tempPassword: string; emailSent: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -418,8 +425,51 @@ function UsersTab({ orgId }: { orgId: string }) {
 
   useEffect(() => { fetch_(); }, [fetch_]);
 
+  const handleUnlock = async (id: string) => {
+    if (busyId) return;
+    setBusyId(id);
+    const r = await requestJson(`/api/super/accounts/users/${id}/sign-in-lock`, { method: 'DELETE' });
+    setBusyId(null);
+    if (r.ok) { onToast('로그인 잠금을 풀었습니다.'); fetch_(); }
+    else onToast(serverErrorText(r.body, '로그인 잠금을 풀지 못했습니다.'));
+  };
+
+  const handleReset = async (id: string, email: string) => {
+    if (busyId) return;
+    if (armedReset !== id) { setArmedReset(id); return; }
+    setArmedReset(null);
+    setBusyId(id);
+    const r = await requestJson(`/api/super/accounts/users/${id}/password-reset`, { method: 'POST' });
+    setBusyId(null);
+    if (r.ok && r.body?.data?.tempPassword) {
+      setCopied(false);
+      setResetInfo({ email, tempPassword: r.body.data.tempPassword, emailSent: Boolean(r.body.data.emailSent) });
+      fetch_();
+    } else onToast(serverErrorText(r.body, '임시 비밀번호를 재발급하지 못했습니다(이미 바뀌었을 수 있으니 목록을 새로 고쳐 확인하세요).'));
+  };
+
+  const copyTemp = async () => {
+    if (!resetInfo) return;
+    try { await navigator.clipboard.writeText(resetInfo.tempPassword); setCopied(true); }
+    catch { onToast('복사하지 못했습니다 — 비밀번호를 직접 골라 복사해 주세요.'); }
+  };
+
   return (
     <div className="space-y-4">
+      {resetInfo && (
+        <div className="bg-amber-900/20 border border-amber-700/50 rounded-2xl p-4 text-sm text-amber-200 space-y-2">
+          <p className="font-semibold">{resetInfo.email}의 임시 비밀번호를 발급했습니다</p>
+          <div className="flex items-center gap-2">
+            <code className="px-2 py-1 bg-slate-900 rounded font-mono text-base text-white select-all">{resetInfo.tempPassword}</code>
+            <button onClick={copyTemp} className="px-2.5 py-1 text-xs rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200">{copied ? '복사됨' : '복사'}</button>
+          </div>
+          <p className="text-xs text-amber-300/80">
+            {resetInfo.emailSent ? '본인 메일로도 보냈습니다. ' : '메일이 나가지 않으니 직접 전해 주세요. '}
+            이 안내를 닫으면 다시 볼 수 없습니다. 다음 로그인에 비밀번호부터 바꿉니다.
+          </p>
+          <button onClick={() => setResetInfo(null)} className="text-xs text-amber-400 hover:text-amber-200">닫기</button>
+        </div>
+      )}
       <div className="flex gap-3">
         <input value={search} onChange={e => setSearch(e.target.value)}
           placeholder="이름 또는 이메일 검색..."
@@ -431,7 +481,7 @@ function UsersTab({ orgId }: { orgId: string }) {
         <table className="w-full text-sm">
           <thead className="border-b border-slate-700/50">
             <tr>
-              {['이름', '이메일', '부서', '권한', '직책', '가입일'].map(h => (
+              {['이름', '이메일', '부서', '권한', '직책', '가입일', '관리'].map(h => (
                 <th key={h} className="px-5 py-3 text-left text-xs font-semibold text-slate-500">{h}</th>
               ))}
             </tr>
@@ -439,12 +489,12 @@ function UsersTab({ orgId }: { orgId: string }) {
           <tbody className="divide-y divide-slate-700/30">
             {loading ? (
               Array.from({length:3}).map((_,i) => (
-                <tr key={i}>{Array.from({length:6}).map((_,j) => <td key={j} className="px-5 py-4"><div className="h-3 bg-slate-700/50 rounded animate-pulse" /></td>)}</tr>
+                <tr key={i}>{Array.from({length:7}).map((_,j) => <td key={j} className="px-5 py-4"><div className="h-3 bg-slate-700/50 rounded animate-pulse" /></td>)}</tr>
               ))
             ) : loadError ? (
-              <tr><td colSpan={6} className="px-5 py-10 text-center text-red-400">사용자 목록을 불러오지 못했습니다. 잠시 뒤 다시 검색해 주세요.</td></tr>
+              <tr><td colSpan={7} className="px-5 py-10 text-center text-red-400">사용자 목록을 불러오지 못했습니다. 잠시 뒤 다시 검색해 주세요.</td></tr>
             ) : users.length === 0 ? (
-              <tr><td colSpan={6} className="px-5 py-10 text-center text-slate-500">사용자가 없습니다.</td></tr>
+              <tr><td colSpan={7} className="px-5 py-10 text-center text-slate-500">사용자가 없습니다.</td></tr>
             ) : (
               users.map(u => (
                 <tr key={u.id} className="hover:bg-slate-700/20 transition-colors">
@@ -458,6 +508,27 @@ function UsersTab({ orgId }: { orgId: string }) {
                   </td>
                   <td className="px-5 py-3.5 text-slate-500 text-xs">{u.position ?? '—'}</td>
                   <td className="px-5 py-3.5 text-slate-500 text-xs">{fmtDate(u.created_at)}</td>
+                  <td className="px-5 py-3.5">
+                    {u.is_super_admin ? (
+                      <span className="text-xs text-slate-600">슈퍼관리자</span>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {u.is_active === false && <span className="text-xs text-slate-500 whitespace-nowrap">사용 중지됨</span>}
+                        {u.sign_in_locked_until && (
+                          <button onClick={() => handleUnlock(u.id)} disabled={busyId !== null}
+                            title={`로그인 잠김 · ${lockUntilLabel(u.sign_in_locked_until)}`}
+                            className="px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap bg-red-900/20 hover:bg-red-900/40 text-red-300 disabled:opacity-40">
+                            잠금 풀기
+                          </button>
+                        )}
+                        <button onClick={() => handleReset(u.id, u.email)} disabled={u.is_active === false || busyId !== null}
+                          title="임시 비밀번호를 다시 발급합니다 — 지금 비밀번호와 열린 로그인은 쓸 수 없게 됩니다"
+                          className={`px-2.5 py-1 text-xs font-medium rounded-lg whitespace-nowrap disabled:opacity-40 ${armedReset === u.id ? 'bg-amber-700 text-white' : 'bg-slate-700 hover:bg-amber-900/40 text-slate-300 hover:text-amber-300'}`}>
+                          {busyId === u.id ? '처리 중…' : armedReset === u.id ? '한 번 더 눌러 재발급' : '비밀번호 재발급'}
+                        </button>
+                      </div>
+                    )}
+                  </td>
                 </tr>
               ))
             )}
