@@ -27,6 +27,7 @@ export const SECURITY_EVENT_LABELS: Record<string, string> = {
   org_sso_link_key_created: '그룹웨어 링크 키 만들기(관리자)',
   sso_provision_changed: '처음 온 직원 자동 등록 설정 바꾸기(관리자)',
   user_provisioned_by_sso: '직원 계정 자동 등록(그룹웨어·기관 계정)',
+  org_writing_guide_changed: '기관 공통 작성 지침 바꾸기(관리자)',
   user_role_changed: '직원 권한 바꾸기(관리자)',
   user_department_changed: '직원 부서 옮기기(관리자)',
   user_department_synced: '직원 부서 맞추기(기관 SSO 그룹)',

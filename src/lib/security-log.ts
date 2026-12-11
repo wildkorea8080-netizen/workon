@@ -67,6 +67,8 @@ export type SecurityEventType =
   | 'org_sso_link_key_created'
   | 'sso_provision_changed'
   | 'user_provisioned_by_sso'
+  /** (0142) 기관 공통 작성 지침 바꾸기 */
+  | 'org_writing_guide_changed'
   /** 기관 관리자가 직원의 권한 / 부서 / 개인 월 한도를 바꿈 (2026-11-18 — 그 전에는 어디에도 남지 않았다) */
   | 'user_role_changed'
   | 'user_department_changed'
