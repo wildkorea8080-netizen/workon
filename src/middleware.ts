@@ -73,7 +73,7 @@ async function publicAskFrame(slug: string): Promise<string> {
 }
 
 /** 로그인 화면들 — 끝난 세션이면 쿠키만 지우고 그대로 보인다(로그인 화면으로 다시 보내면 돌기만 한다) */
-const SIGN_IN_PAGES = /^\/(login|signin|signup|register|forgot-password|reset-password)(\/|$)/;
+const SIGN_IN_PAGES = /^\/(login|signin|signup|register|forgot-password|reset-password|sso)(\/|$)/;
 
 /** 끝난 직원 세션 — 쿠키를 지우고 API는 401, 화면은 로그인으로 */
 function endUserSession(req: NextRequest, pathname: string, verdict: SessionVerdict | 'impersonation'): NextResponse {

@@ -30,6 +30,7 @@ import { isStoppedOrgStatus } from '@/lib/org-status';
 import { checkPublicHost } from '@/lib/apps/outbound/deliver';
 import { logSystem } from '@/lib/logger';
 import { logSecurityEvent } from '@/lib/security-log';
+import { oidcProvisionPending, type LinkIo } from '@/lib/sso-link';
 import { adminGroupMatch, groupDepartment, normalizeIssuer, readAdminGroups, readGroupMappings, SSO_DEFAULT_LABEL, type SsoConfigInput, type SsoConfigView, type SsoErrorCode } from '@/lib/org-sso-spec';
 
 export * from '@/lib/org-sso-spec';
@@ -279,7 +280,7 @@ export interface SsoIo {
   lockIfDormant(userId: string): Promise<boolean>;
   record(outcome: SignInOutcome, email: string | null, user: { id: string; departmentId: string | null } | null): Promise<void>;
   /** (0121) `sid`는 id_token의 세션 번호(꼴이 맞을 때만) — 토큰 `ssoSid`에 실어 그 세션만 끝내는 back-channel 로그아웃에 쓴다 */
-  mintSession(user: { id: string; email: string; name: string | null; role: 'ADMIN' | 'USER'; departmentId: string; sid?: string | null }): Promise<string>;
+  mintSession(user: { id: string; email: string; name: string | null; role: 'ADMIN' | 'USER'; departmentId: string; sid?: string | null; /** (0141) 세션 길이 — 없으면 30일. 그룹웨어 링크는 12시간 */ maxAgeS?: number }): Promise<string>;
   /**
    * (0110) 그룹 → 부서 맞추기 — 일반 직원을 `to` 부서로 옮긴다(부서가 이 기관 것인지 다시 보고, 지금 부서가 `from`일 때만).
    * 옮겼으면 true, 그 사이 바뀌어 옮기지 않았으면 false, 못 읽거나 못 쓰면(또는 다른 기관 부서면) 던진다. 없으면 맞추지 않는다
@@ -341,7 +342,8 @@ async function usableConfig(slug: string, io: SsoIo): Promise<{ org: { id: strin
   return { org, config: config as SsoConfigRow & { client_secret_encrypted: string } };
 }
 
-const failTo = (slug: string | null, code: SsoErrorCode) => `${slug ? `/signin/${encodeURIComponent(slug)}` : '/login'}?error=${code}`;
+export const ssoFailTo = (slug: string | null, code: SsoErrorCode) => `${slug ? `/signin/${encodeURIComponent(slug)}` : '/login'}?error=${code}`;
+const failTo = ssoFailTo;
 
 /** ① 시작 — 계정 서비스의 인가 주소로 보낼 주소와 상태 쿠키 */
 export async function startSso(slug: string, io: SsoIo, appUrl: string, secret: string): Promise<{ redirect: string; stateCookie?: string }> {
@@ -378,7 +380,9 @@ export async function finishSso(
   io: SsoIo,
   appUrl: string,
   secret: string,
-): Promise<{ redirect: string; session?: string }> {
+  /** (0141) 처음 온 직원 자동 등록 — 주면 '직원 없음'일 때 동의 화면으로(대기 쿠키 `pending`) */
+  provisionIo?: LinkIo,
+): Promise<{ redirect: string; session?: string; pending?: string }> {
   const st = openState(stateCookie, secret, io.now());
   if (!st) return { redirect: failTo(null, 'sso_expired') };
   const gotState = query.get('state') ?? '';
@@ -420,6 +424,17 @@ export async function finishSso(
     }
     email = picked.email;
     const user = await io.findUser(email, org.id);
+    if (!user && provisionIo) {
+      // (0141) 자동 등록 — 대기 부서·OIDC 허용 도메인이 있을 때만. 부서는 그룹 → 부서 짝 표, 없으면 대기 부서
+      const mappedDept = groupDepartment(checked.claims, config.group_claim, readGroupMappings(config.group_mappings));
+      const adminGroup = adminGroupMatch(checked.claims, config.group_claim, readAdminGroups(config.admin_groups));
+      const rawName = checked.claims.name;
+      const pending = await oidcProvisionPending({
+        org, issuer, sub: ssoKey(checked.claims.sub), email, name: typeof rawName === 'string' ? rawName : null,
+        domains: config.email_domains ?? [], mapped: mappedDept, adminGroup,
+      }, provisionIo, secret);
+      if (pending) return pending;
+    }
     if (!user || user.is_super_admin) {
       await io.record('login_rejected', email, null);
       return { redirect: failTo(st.slug, 'sso_no_account') };
@@ -859,10 +874,10 @@ export function defaultSsoIo(meta: { ip: string | null; userAgent: string | null
       return encode({
         token: {
           sub: user.id, id: user.id, name: user.name ?? user.email, email: user.email, role: user.role, departmentId: user.departmentId,
-          authAt: Date.now(), sso: true, ...(user.sid ? { ssoSid: user.sid } : {}), iat: nowS, exp: nowS + SSO_SESSION_MAX_AGE_S,
+          authAt: Date.now(), sso: true, ...(user.sid ? { ssoSid: user.sid } : {}), iat: nowS, exp: nowS + (user.maxAgeS ?? SSO_SESSION_MAX_AGE_S),
         },
         secret: NEXTAUTH_SECRET,
-        maxAge: SSO_SESSION_MAX_AGE_S,
+        maxAge: user.maxAgeS ?? SSO_SESSION_MAX_AGE_S,
       });
     },
     now: () => Date.now(),

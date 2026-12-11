@@ -15,7 +15,9 @@ export const SSO_MAX_ADMIN_GROUPS = 20;
 export type SsoGroupMapping = { value: string; departmentId: string };
 
 /** 로그인 화면으로 돌려보낼 때의 까닭(`?error=`) — 화면이 아래 글로 바꾼다 */
-export type SsoErrorCode = 'sso_unavailable' | 'sso_denied' | 'sso_expired' | 'sso_no_account' | 'sso_domain' | 'sso_rejected' | 'sso_dormant' | 'sso_only' | 'sso_logged_out';
+export type SsoErrorCode = 'sso_unavailable' | 'sso_denied' | 'sso_expired' | 'sso_no_account' | 'sso_domain' | 'sso_rejected' | 'sso_dormant' | 'sso_only' | 'sso_logged_out'
+  // (2026-12-11, 0141) 그룹웨어 링크 로그인·자동 등록
+  | 'link_expired' | 'link_used' | 'link_invalid' | 'link_disabled' | 'link_mismatch' | 'link_admin' | 'sso_seat_limit' | 'sso_email_taken' | 'sso_consent_declined';
 
 export const SSO_ERROR_MESSAGES: Record<SsoErrorCode, string> = {
   sso_unavailable: '기관 계정 로그인을 지금 확인하지 못했습니다. 잠시 뒤 다시 시도하거나 이메일·비밀번호로 로그인해 주세요.',
@@ -29,6 +31,16 @@ export const SSO_ERROR_MESSAGES: Record<SsoErrorCode, string> = {
   sso_only: '이 기관은 직원 로그인을 기관 계정(SSO)으로만 받습니다. 기관 전용 로그인 화면에서 기관 계정으로 로그인해 주세요.',
   // (0114) 계정 서비스에서 먼저 로그아웃해(back-channel) 미들웨어가 WORKON 로그인을 끝냈을 때
   sso_logged_out: '기관 계정(계정 서비스)에서 로그아웃되어 WORKON 로그인도 끝났습니다. 다시 로그인해 주세요.',
+  // (0141) 그룹웨어 링크 로그인 — 이메일·사번은 싣지 않는다
+  link_expired: '그룹웨어 링크의 유효 시간(3분)이 지났습니다. 그룹웨어에서 링크를 다시 눌러 주세요.',
+  link_used: '이미 쓴 그룹웨어 링크입니다. 그룹웨어에서 링크를 다시 눌러 주세요.',
+  link_invalid: '그룹웨어 링크를 확인하지 못했습니다. 기관 전산 담당자에게 문의해 주세요.',
+  link_disabled: '이 기관은 그룹웨어 링크 로그인을 쓰지 않습니다. 기관 관리자에게 문의해 주세요.',
+  link_mismatch: '그룹웨어 계정 정보가 WORKON 계정과 맞지 않습니다(사번·이메일). 기관 관리자에게 문의해 주세요.',
+  link_admin: '관리자 계정은 그룹웨어 링크로 들어올 수 없습니다. 이메일·비밀번호로 로그인해 주세요.',
+  sso_seat_limit: '기관의 사용자 수 상한에 닿아 계정을 만들지 못했습니다. 기관 관리자에게 문의해 주세요.',
+  sso_email_taken: '이 이메일은 다른 기관에 이미 가입되어 있어 계정을 만들지 못했습니다. 기관 관리자에게 문의해 주세요.',
+  sso_consent_declined: '개인정보 제공에 동의하지 않아 계정을 만들지 않았습니다. 필요하면 그룹웨어에서 다시 들어와 주세요.',
 };
 
 /**

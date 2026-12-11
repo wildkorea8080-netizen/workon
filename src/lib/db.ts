@@ -29,6 +29,8 @@ export type User = {
   last_sign_in_at?: string | null;
   /** 계정 사용 여부 — 관리자 목록 응답에만(끄면 로그인 막힘) */
   is_active?: boolean | null;
+  /** 그룹웨어·기관 계정으로 자동 등록한 때(0141) — 관리자 목록 응답에만 */
+  sso_provisioned_at?: string | null;
   department_id?: string;
   created_at: string;
   updated_at: string;

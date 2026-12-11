@@ -393,6 +393,9 @@ export default function UsersManager() {
                         {user.is_active === false && (
                           <span className="whitespace-nowrap px-2.5 py-1 text-xs font-medium rounded-full bg-slate-200 text-slate-600">사용 중지됨</span>
                         )}
+                        {user.sso_provisioned_at && (
+                          <span className="whitespace-nowrap px-2.5 py-1 text-xs font-medium rounded-full bg-ws-accent-soft text-ws-accent-text" title="그룹웨어·기관 계정으로 처음 들어올 때 자동으로 만든 계정입니다">그룹웨어로 등록됨</span>
+                        )}
                         {user.sign_in_locked_until && (
                           <span className="flex items-center gap-1.5">
                             <span className="whitespace-nowrap px-2.5 py-1 text-xs font-medium rounded-full bg-red-50 text-red-600" title="로그인을 30분 안에 5번 틀려 잠겼습니다">

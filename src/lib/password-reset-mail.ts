@@ -40,6 +40,8 @@ export interface ResetUser {
   is_active?: boolean | null;
   deleted_at?: string | null;
   is_super_admin?: boolean | null;
+  /** (0141) 그룹웨어·기관 계정으로 자동 등록한 계정 — 메일 재설정을 막는다(그룹웨어를 거치지 않는 뒷문이 되지 않게) */
+  sso_provisioned_at?: string | null;
 }
 
 export interface ResetDeps extends Pick<PasswordChangeDeps, 'updateAuthPassword' | 'hash' | 'setPasswordHash' | 'markPasswordChanged'> {
@@ -75,7 +77,7 @@ export function resetLink(token: string, base = APP_URL): string {
 
 /** 쓸 수 있는 직원 계정인가 — 슈퍼관리자는 이 길을 쓰지 않는다(다른 슈퍼관리자가 계정 관리에서 바꾼다) */
 function resettable(user: ResetUser | null | 'error'): user is ResetUser {
-  return Boolean(user && user !== 'error' && user.email && canSignIn(user) && !user.is_super_admin);
+  return Boolean(user && user !== 'error' && user.email && canSignIn(user) && !user.is_super_admin && !user.sso_provisioned_at);
 }
 
 export type ResetRequestResult = { ok: true } | { ok: false; code: 'mail_off' | 'ip_limited' | 'error' };
@@ -171,7 +173,7 @@ export async function confirmPasswordReset(
 export const OPEN_LINKS_NOT_EXPIRED = '비밀번호 재설정 링크를 끝내지 못했습니다(남은 링크가 기한까지 쓰일 수 있음)';
 export const TOKEN_NOT_RELEASED = '비밀번호 재설정 링크를 돌려놓지 못했습니다(그 링크는 쓴 것으로 남음)';
 
-const USER_COLUMNS = 'id, email, full_name, department_id, password_hash, is_active, deleted_at, is_super_admin';
+const USER_COLUMNS = 'id, email, full_name, department_id, password_hash, is_active, deleted_at, is_super_admin, sso_provisioned_at';
 
 export function resetDeps(): ResetDeps {
   const base = passwordChangeDeps(throttleDeps());

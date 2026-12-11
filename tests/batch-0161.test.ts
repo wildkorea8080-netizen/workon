@@ -295,7 +295,8 @@ const HANDLED_ELSEWHERE = new Map<string, string>([
   ['forbidden_words', '그 부서(와 하위)에만 걸리는 설정이라 부서와 함께 지운다'],
   ['report_templates', '옛 보고서 템플릿(읽기 전용) — 부서와 함께 지운다'],
   ['usage_reservations', '앱 실행의 사용량 예약(0122) — 길어야 10분 사는 줄이라 기록이 아니다(부서를 지우면 함께 지워지고 판정에서도 빠진다)'],
-  ['library_share_departments', '공유 자료함(0116)의 부서 목록 한 줄 — 부서를 지우면 그 줄만 빠진다(공유 자료함·파일은 남고 다른 부서가 그대로 쓴다)'],
+  ['organizations', '처음 온 직원 자동 등록의 대기 부서(0141, sso_provision_department_id) — 부서를 지우면 NULL이 되어 자동 등록이 꺼진다(설계대로 — 짐작해 다른 부서에 넣지 않는다)'],
+  ['library_share_departments','공유 자료함(0116)의 부서 목록 한 줄 — 부서를 지우면 그 줄만 빠진다(공유 자료함·파일은 남고 다른 부서가 그대로 쓴다)'],
 ]);
 
 const url = process.env.WORK_TEST_DATABASE_URL;

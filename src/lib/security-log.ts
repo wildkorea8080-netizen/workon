@@ -62,6 +62,11 @@ export type SecurityEventType =
   | 'dormant_lock_changed'
   /** 기관 SSO(OIDC) 설정 바꾸기 (0107) */
   | 'org_sso_changed'
+  /** (0141) 그룹웨어 링크 로그인 설정·키 / 처음 온 직원 자동 등록(대기 부서) / 자동으로 만든 계정 */
+  | 'org_sso_link_changed'
+  | 'org_sso_link_key_created'
+  | 'sso_provision_changed'
+  | 'user_provisioned_by_sso'
   /** 기관 관리자가 직원의 권한 / 부서 / 개인 월 한도를 바꿈 (2026-11-18 — 그 전에는 어디에도 남지 않았다) */
   | 'user_role_changed'
   | 'user_department_changed'
