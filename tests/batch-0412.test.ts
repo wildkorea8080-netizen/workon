@@ -139,6 +139,23 @@ describe('deploy/self-host — 서버 설정', () => {
       expect(nginx).toContain(`add_header ${h.key} "${h.value}"`);
     }
   });
+
+  it('nginx는 접속 IP 머리글을 덮어써 브라우저가 IP를 꾸미지 못하게 한다', () => {
+    // 앱은 x-vercel-forwarded-for → x-real-ip → x-forwarded-for 첫 값 순으로 믿는다(ip-access.ts·sign-in-throttle.ts).
+    // Vercel 밖에서는 이 셋을 앞단이 덮어써야 한다 — 이어붙이면($proxy_add_x_forwarded_for) 브라우저가 보낸 값이 첫 값이 된다.
+    expect(nginx).not.toContain('$proxy_add_x_forwarded_for');
+    const servers = nginx.split(/^server \{/m).slice(1).filter((b) => b.includes('proxy_pass'));
+    expect(servers).toHaveLength(2);
+    for (const block of servers) {
+      expect(block).toContain('proxy_set_header X-Vercel-Forwarded-For "";');
+      expect(block).toContain('proxy_set_header X-Real-IP $remote_addr;');
+      expect(block).toContain('proxy_set_header X-Forwarded-For $remote_addr;');
+      // location 안에 proxy_set_header를 두면 server의 것을 물려받지 않아 위 덮어쓰기가 빠진다
+      for (const loc of block.split(/\n\s*location /).slice(1)) {
+        expect(loc.split('\n    }')[0]).not.toContain('proxy_set_header');
+      }
+    }
+  });
 });
 
 describe('scripts/storage-copy.mjs', () => {
