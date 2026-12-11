@@ -3,6 +3,15 @@
 
 
 
+## 2026-12-11(오후): 관리자 '비서 관리'에서 비서 표시 순서 바꾸기 — 마이그레이션 없음
+
+- 계기: 사용자 요청 — 직원 '비서·앱' 목록에서 '기관 규정 안내 비서'를 앞으로 옮기고 싶은데 관리자 화면에 순서를 바꾸는 길이 없었다(`agents.display_order`는 기본 세트를 깔 때 정한 그대로).
+- 코드: `1bebdfe`·`dc334ee`(feat·docs) — 공식 비서 목록 '순서 바꾸기'(기관 전체 관리자만, 맨 위로·↑·↓ → '순서 저장'), `PUT /api/admin/agents/order`(대리 접근 403, 이 기관의 공식·부서 비서만, 보내지 않은 것은 뒤에).
+- 배포 전: 적용할 마이그레이션 없음(0141), `db:drift` 어긋남 없음, tsc 0, 전체 시험 5,838개 통과(시험 DB 없이 — DB 시험 221개는 따로 스키마 이름 시험만 시험 DB로 통과).
+- Preview `dpl_AR3VgFkjkd7RxBC2SvLyb9yd5ni3` Ready → `main` fast-forward → 운영 `dpl_9W1cEm21SJg1Wp4EsCBkbxzSacCM` Ready.
+- 배포 뒤: 순서 저장 API 로그인 없이 403, `/api/agents` 401, `/login` 200, heartbeat 정상·pg_net 200×36·critical/error 없음.
+- 확인 못 한 것: 관리자로 로그인해 순서를 바꿔 보지는 않음.
+
 ## 2026-12-11: 그룹웨어 링크 로그인 · 처음 온 직원 자동 등록 — 0141
 
 - 계기: 기관 직원이 따로 가입하지 않고 그룹웨어 링크로 들어오게(첫 대상 한국식품산업협회 — 그룹웨어 종류는 협회 확인 중). 웍스AI '그룹웨어 정보 제공 SSO'와 같은 방식. 설계 `docs/superpowers/specs/2026-12-11-groupware-link-login-design.md`, 그룹웨어 개발자용 규격 `docs/GROUPWARE_LINK_LOGIN.md`.
