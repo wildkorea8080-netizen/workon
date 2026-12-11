@@ -6,7 +6,8 @@ import AgentEditorModal from '@/components/agents/AgentEditorModal';
 import { TIER_LABELS, connectorIdsOf, CREATE_CONNECTOR_LIST_UNREAD } from '@/lib/agent-form';
 import { isImeComposing } from '@/lib/ime';
 import { useInFlight } from '@/lib/use-in-flight';
-import { actionErrorText, emptyListText, fetchOkJson } from '@/lib/ok-json';
+import { actionErrorText, emptyListText, fetchOkJson, requestJson, serverErrorText } from '@/lib/ok-json';
+import { moveInList } from '@/lib/agent-order';
 
 type Tab = 'official' | 'pending' | 'rejected';
 
@@ -360,6 +361,10 @@ export default function AgentsManager() {
 
   // 프롬프트 미리보기 접이식
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  // 비서 표시 순서 바꾸기(2026-12-11) — 고르는 동안의 순서, null이면 평소 목록
+  const [orderDraft, setOrderDraft] = useState<Agent[] | null>(null);
+  const [orderNotice, setOrderNotice] = useState<string | null>(null);
+  const orderSaving = useInFlight();
 
   const loadConnectors = useCallback(async () => {
     // 던지지 않는다 — 예전엔 몸을 못 읽으면 화면 전체가 '데이터를 불러오지 못했습니다'였고, 못 읽은 목록은 칸을 숨겼다
@@ -564,6 +569,21 @@ export default function AgentsManager() {
       Promise.all([loadCategories(), loadOfficialAgents()]);
     }
   };
+
+  /** 비서 표시 순서 저장 — 직원의 '비서·앱' 목록·대화의 비서 고르기가 이 순서로 보인다 */
+  const saveAgentOrder = () => orderSaving.run('save', async () => {
+    if (!orderDraft) return;
+    setError(null);
+    setOrderNotice(null);
+    const r = await requestJson('/api/admin/agents/order', {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ order: orderDraft.map(a => a.id) }),
+    });
+    if (!r.ok) { setError(serverErrorText(r.body, '비서 순서를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.')); return; }
+    setOrderDraft(null);
+    setOrderNotice('순서를 저장했습니다. 직원 화면에 이 순서로 보입니다.');
+    await loadOfficialAgents();
+  });
 
   /** 순서 이동 — 드래그 없이 위/아래 버튼으로 처리한다(터치·키보드 모두 됨) */
   const handleMoveCategory = async (index: number, direction: -1 | 1) => {
@@ -837,16 +857,62 @@ export default function AgentsManager() {
             </div>
           )}
 
-          <div className="flex gap-2 mb-3">
-            {([['all', '전체'], ['official', '공식 비서'], ['department', '부서 비서']] as const).map(([key, text]) => (
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            {!orderDraft && ([['all', '전체'], ['official', '공식 비서'], ['department', '부서 비서']] as const).map(([key, text]) => (
               <button key={key} onClick={() => setTierFilter(key)}
                 className={`px-3 py-1 text-xs rounded-full border ${tierFilter === key ? 'bg-ws-accent text-white border-ws-accent' : 'border-slate-200 text-slate-500'}`}>
                 {text}
               </button>
             ))}
+            {/* 비서 표시 순서 — 기관 전체에 보이는 순서라 기관 전체 관리자만(서버가 다시 본다) */}
+            {canEditCategories && agents.length > 1 && !orderDraft && (
+              <button type="button" onClick={() => { setOrderNotice(null); setTierFilter('all'); setOrderDraft(agents); }}
+                className="ml-auto px-3 py-1 text-xs rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50">
+                순서 바꾸기
+              </button>
+            )}
+            {orderDraft && (
+              <div className="flex w-full flex-wrap items-center gap-2">
+                <span className="text-xs text-slate-500">직원 화면의 '비서·앱' 목록과 대화의 비서 고르기가 이 순서로 보입니다. 위아래로 옮긴 뒤 저장하세요.</span>
+                <button type="button" onClick={saveAgentOrder} disabled={orderSaving.running !== null}
+                  className="ml-auto px-3 py-1 text-xs font-semibold rounded-lg bg-ws-accent text-white hover:bg-ws-accent-hover disabled:opacity-50">
+                  {orderSaving.running ? '저장 중…' : '순서 저장'}
+                </button>
+                <button type="button" onClick={() => setOrderDraft(null)} disabled={orderSaving.running !== null}
+                  className="px-3 py-1 text-xs rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+                  취소
+                </button>
+              </div>
+            )}
+            {orderNotice && !orderDraft && <span role="status" className="w-full text-xs text-emerald-700">{orderNotice}</span>}
           </div>
 
-          <div className="space-y-2">
+          {orderDraft && (
+            <ol className="space-y-1.5">
+              {orderDraft.map((agent, index) => (
+                <li key={agent.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-white px-3 py-2">
+                  <span className="w-6 text-right text-xs tabular-nums text-slate-400">{index + 1}</span>
+                  <span className="w-7 h-7 flex-shrink-0 flex items-center justify-center rounded-lg bg-slate-50 text-base">{agent.icon || (agent.agent_type === 'link' ? '🔗' : '🤖')}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-slate-800">
+                    {agent.name}
+                    {agent.tier === 'department' && <span className="ml-1.5 text-[10px] text-emerald-700">{TIER_LABELS.department}</span>}
+                    {agent.tier === 'official' && !agent.is_published && <span className="ml-1.5 text-[10px] text-amber-700">노출 대기중</span>}
+                  </span>
+                  <button type="button" aria-label={`${agent.name} 맨 위로`} disabled={index === 0 || orderSaving.running !== null}
+                    onClick={() => setOrderDraft(d => (d ? moveInList(d, index, 'top') : d))}
+                    className="whitespace-nowrap rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">맨 위로</button>
+                  <button type="button" aria-label={`${agent.name} 위로`} disabled={index === 0 || orderSaving.running !== null}
+                    onClick={() => setOrderDraft(d => (d ? moveInList(d, index, -1) : d))}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">↑</button>
+                  <button type="button" aria-label={`${agent.name} 아래로`} disabled={index === orderDraft.length - 1 || orderSaving.running !== null}
+                    onClick={() => setOrderDraft(d => (d ? moveInList(d, index, 1) : d))}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 hover:bg-slate-50 disabled:opacity-30">↓</button>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <div className={`space-y-2 ${orderDraft ? 'hidden' : ''}`}>
             {agents.filter(a => tierFilter === 'all' || a.tier === tierFilter).map(agent => (
               <div key={agent.id} className="bg-white border border-slate-100 rounded-xl overflow-hidden">
                 {editingAgent?.id === agent.id ? (

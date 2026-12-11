@@ -17,6 +17,7 @@ export const API_ROUTES: readonly string[] = [
   'admin/adoption-report/departments',
   'admin/agent-categories',
   'admin/agent-categories/[id]',
+  'admin/agents/order',
   'admin/agents/[id]/approve',
   'admin/agents/[id]/reject',
   'admin/agents/approvals',
