@@ -1,0 +1,31 @@
+# 국내 클라우드 이전 — WORKON 앱 서비스 (systemd)
+# /etc/systemd/system/workon.service 에 두고:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now workon
+#   sudo journalctl -u workon -f          # 로그 보기
+#
+# 코드는 /srv/workon/current(update.sh가 버전마다 빌드해 링크, 사용자 workon 소유), 환경 변수는 /etc/workon/env(root 소유, 권한 640, 그룹 workon).
+# 새 버전 올리기: deploy/self-host/update.sh
+
+[Unit]
+Description=WORKON (Next.js)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=workon
+Group=workon
+WorkingDirectory=/srv/workon/current
+EnvironmentFile=/etc/workon/env
+Environment=NODE_ENV=production
+Environment=PORT=3000
+ExecStart=/usr/bin/node node_modules/next/dist/bin/next start -p 3000 -H 127.0.0.1
+Restart=always
+RestartSec=5
+# 서버 한 대에서 DB와 메모리를 나눠 쓰므로 앱이 다 먹지 않게
+MemoryMax=3G
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

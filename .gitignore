@@ -32,3 +32,8 @@ temp-login-test.mjs
 .superpowers/
 
 .vercel
+
+# 국내 클라우드 이전 — 저장소 복사 상태·이전용 키 파일(커밋 금지)
+.storage-copy-state.json
+.storage-copy-verify-failures.json
+*.migrate.env

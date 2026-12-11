@@ -23,6 +23,7 @@
     "noda:check": "tsx scripts/noda-check.mjs",
     "noda:webhook": "tsx scripts/noda-webhook.mjs",
     "noda:purge-deleted": "tsx scripts/noda-purge-deleted.mjs",
+    "storage:copy": "tsx scripts/storage-copy.mjs",
     "work:template-check": "tsx scripts/work-template-check.mjs",
     "work:template-verify": "tsx scripts/work-template-verify.mjs",
     "work:testdb": "tsx scripts/work-testdb.mjs",
