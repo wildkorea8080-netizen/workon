@@ -129,7 +129,7 @@ describe('runRagEval', () => {
     const out = await runRagEval({ rows: rows.slice(0, 1), answers: { systemPrompt: '너는 여비 담당이다', model: 'claude-sonnet-4-6' }, concurrency: 1, budgetMs: 1000 }, t.d);
     const req = t.complete.mock.calls[0][0];
     expect(req.model).toBe('claude-sonnet-4-6');
-    expect(req.system).toBe('너는 여비 담당이다\n\n참고 자료(이 기관 문서):\n[1] 여비 규정\n일비 20,000원');
+    expect((req.system ?? '').startsWith('너는 여비 담당이다\n\n참고 자료(이 기관 문서):\n[1] 여비 규정\n일비 20,000원\n\n[오늘 날짜]\n')).toBe(true); // 대화와 같은 오늘 날짜(2026-12-11)
     expect(req.messages).toEqual([{ role: 'user', content: '일비는?' }]);
     expect(t.logUsage).toHaveBeenCalledWith({ model: 'claude-sonnet-4-6', input_tokens: 1000, output_tokens: 200 });
     // 2만원은 프롬프트의 20,000(…'만' 표기는 2로 읽힘 — 숫자 확인 규칙 그대로)과 대조

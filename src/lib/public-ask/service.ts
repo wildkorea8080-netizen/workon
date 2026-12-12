@@ -7,6 +7,7 @@ import { createHash } from 'crypto';
 import type { LlmRequest, LlmStreamEvent, LlmUsage } from '@/lib/llm/types';
 import type { RetrievedChunk } from '@/lib/db';
 import { buildSystemPrompt } from '@/lib/assistant/prompt';
+import { todayAddendum } from '@/lib/today-prompt';
 import { checkNumbers, numbersIn } from '@/lib/assistant/number-check';
 import { sourceLocationLabel, sourceTitleLabel } from '@/components/chat/source-label';
 import { kstDay, kstDayStart } from '@/lib/kst-time';
@@ -141,7 +142,7 @@ async function* answer(
   deps: PublicAskDeps,
 ): AsyncGenerator<PublicAskEvent> {
   const { org, agent, question, prepared, model, finish, contacts } = run;
-  const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, publicAskGuide(org.name)]);
+  const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, publicAskGuide(org.name), todayAddendum()]);
   let text = '';
   let usage: LlmUsage | null = null;
   try {

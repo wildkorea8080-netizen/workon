@@ -5,6 +5,7 @@
 
 import type { LlmCompletion, LlmRequest, LlmUsage } from '@/lib/llm/types';
 import { buildSystemPrompt } from '@/lib/assistant/prompt';
+import { todayAddendum } from '@/lib/today-prompt';
 import { numbersIn } from '@/lib/assistant/number-check';
 import { estimateCostKrw } from '@/lib/models';
 import { NodaError } from '@/lib/noda';
@@ -100,7 +101,7 @@ export async function runRagEval(input: RagEvalRunInput, deps: RagEvalRunDeps): 
       if (!prepared) { results[index] = { ...result, answer: answerError(ANSWER_SEARCH_FAILED_MESSAGE) }; continue; }
       if (overBudget()) { results[index] = { ...result, answer: answerError(ANSWER_TIMEOUT_MESSAGE) }; continue; }
 
-      const system = buildSystemPrompt(input.answers.systemPrompt, [prepared.systemAddendum]);
+      const system = buildSystemPrompt(input.answers.systemPrompt, [prepared.systemAddendum, todayAddendum()]);
       try {
         // 도구를 쓰는 답(2026-11-09)이면 대화와 같은 도구 루프로, 아니면 모델 한 번
         const made = input.answers.tools && deps.answerWithTools

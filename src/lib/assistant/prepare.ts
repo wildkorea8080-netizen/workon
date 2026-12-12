@@ -29,6 +29,7 @@ import { buildSystemPrompt, buildUserContent, storedUserContent } from './prompt
 import { instructionsAddendum } from '@/lib/chat-instructions-spec';
 import { readWriterContext } from '@/lib/writer-context';
 import { writerContextAddendum, type WriterContext } from '@/lib/writer-context-spec';
+import { todayAddendum } from '@/lib/today-prompt';
 import { HistoryReadError, loadHistoryInfo } from './history';
 import { QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
 import { validateAppDefinition, renderAppInput, appOutputInstruction, appLookupAgentIds, APP_MAX_FILES } from '@/lib/apps/definition';
@@ -447,7 +448,7 @@ export async function prepareTurn(
   const { tools } = toolsFor(capabilities, ctx);
   // 작성자·기관 정보(0142) — 못 읽으면 정보 없이(대화를 멈추지 않는다)
   const writer = await writerContext(actor.userId, actor.departmentId).catch(() => null);
-  const systemPrompt = buildSystemPrompt(agent.system_prompt, [...prepared.map((p, i) => (definition.value && capabilities[i]?.id === 'web_search' ? undefined : p.systemAddendum)), definition.value ? appOutputInstruction(definition.value) : undefined, writerContextAddendum(writer), !definition.value && personalInstructions ? instructionsAddendum(personalInstructions) : undefined]);
+  const systemPrompt = buildSystemPrompt(agent.system_prompt, [...prepared.map((p, i) => (definition.value && capabilities[i]?.id === 'web_search' ? undefined : p.systemAddendum)), definition.value ? appOutputInstruction(definition.value) : undefined, todayAddendum(), writerContextAddendum(writer), !definition.value && personalInstructions ? instructionsAddendum(personalInstructions) : undefined]);
   const messages: PreparedTurn['messages'] = [...history, { role: 'user', content: buildUserContent(message + fileContext, attachedImages) }];
 
   // 앱 실행의 사용량 예약(0122) — 많으면 쓸 금액을 금액 한도에 예약하고, 모자라면 도중에 멈추지 않도록 시작하지 않는다(맨 끝 — 앞의 거절이 예약을 남기지 않게)

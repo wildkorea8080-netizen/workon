@@ -10,6 +10,7 @@ import type { RetrievedChunk } from '@/lib/db';
 import { canUseAgent, type ActorScope, type AgentAccessInfo } from '@/lib/agent-permissions';
 import { friendlyLlmMessage } from '@/lib/llm/errors';
 import { buildSystemPrompt } from './prompt';
+import { todayAddendum } from '@/lib/today-prompt';
 import { checkNumbers, numbersIn } from './number-check';
 import { researchQueries, searchQueries } from './number-research';
 import { toStoredChunk } from './persist';
@@ -111,7 +112,7 @@ export async function reviseAnswer(actor: ActorScope, messageId: string, deps: R
     // 숫자가 든 문장으로 더 찾기 — 숫자 근거 다시 찾기와 같은 문장·같은 예산(문장 3개·5초)
     const found = await searchQueries(researchQueries(message.content, eligible.unverified), (q) => deps.search(agent.id, organizationId, q));
     const extras = extraEvidence(prepared.chunks, found);
-    const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, extraEvidenceBlock(extras), REVISE_RULES]);
+    const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, extraEvidenceBlock(extras), todayAddendum(), REVISE_RULES]);
     const model = await deps.resolveModel(agent, organizationId);
 
     let completion: LlmCompletion;
