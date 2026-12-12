@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { cleanLine, JOB_TITLE_MAX, PHONE_MAX } from '@/lib/writer-context-spec';
 import { checkUserSeats, seatErrorBody } from '@/lib/user-seats';
 import { authErrorMessage } from '@/lib/auth-error-text';
 
@@ -23,6 +24,8 @@ interface CsvRow {
   직원이름: string;
   이메일: string;
   직책?: string;
+  /** 전화(2026-12-12) — AI가 메일·공문 서명에 쓴다(0142 '내 정보'와 같은 칸) */
+  연락처?: string;
   권한: string;
 }
 
@@ -51,6 +54,8 @@ function validateRow(row: CsvRow, index: number): string | null {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.이메일.trim())) return `${index + 1}행: 이메일 형식 오류`;
   const role = row.권한?.trim().toUpperCase();
   if (!['ADMIN', 'USER'].includes(role)) return `${index + 1}행: 권한은 ADMIN 또는 USER`;
+  if ((row.직책?.trim().length ?? 0) > JOB_TITLE_MAX) return `${index + 1}행: 직책은 ${JOB_TITLE_MAX}자 이내`;
+  if ((row.연락처?.trim().length ?? 0) > PHONE_MAX) return `${index + 1}행: 연락처는 ${PHONE_MAX}자 이내`;
   return null;
 }
 
@@ -285,7 +290,9 @@ export async function POST(request: NextRequest) {
             full_name: row.직원이름.trim(),
             role,
             department_id: deptId,
-            position: row.직책?.trim() || null,
+            position: cleanLine(row.직책, JOB_TITLE_MAX),
+            job_title: cleanLine(row.직책, JOB_TITLE_MAX), // AI 작성자 정보(0142)가 읽는 직위
+            phone: cleanLine(row.연락처, PHONE_MAX),
             password_must_change: true, // 임시 비밀번호 — 첫 로그인 때 바꾸게 한다(0093)
           });
 

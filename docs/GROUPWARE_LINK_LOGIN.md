@@ -47,13 +47,15 @@ GET https://{WORKON 주소}/api/sso/{기관 경로}/link?t={토큰}
 | `email` | 예 | 회사 이메일. 허용 도메인 안이어야 새 계정을 만듭니다 |
 | `name` | 예 | 이름, 1~50자 |
 | `dept` | 아니오 | 부서 이름, 100자까지. 관리자의 짝 표와 맞으면 그 부서로 넣습니다(대소문자·앞뒤 공백 무시) |
+| `title` | 아니오 | 직위(예: 대리), 30자까지. AI가 메일·공문 서명에 씁니다. 직원의 직위 칸이 비어 있을 때만 채웁니다(직원이 '내 정보'에 적은 값은 덮지 않음). 30자를 넘으면 무시 |
+| `phone` | 아니오 | 업무 전화(예: 02-1234-5678), 30자까지. `title`과 같은 규칙 |
 | `iat` | 예 | 만든 시각, Unix **초**(정수). 서버 시계를 맞춰 두세요 — 180초 넘게 지났거나 60초 넘게 앞서면 거절 |
 | `jti` | 예 | 토큰마다 새 무작위 글, `[A-Za-z0-9_-]` 16~64자 |
 
 예:
 
 ```json
-{"sub":"E1001","email":"hong@kfia.or.kr","name":"홍길동","dept":"총무팀","iat":1765430000,"jti":"q8Zr1x3Vb0aKc7mTn2Lp"}
+{"sub":"E1001","email":"hong@kfia.or.kr","name":"홍길동","dept":"총무팀","title":"대리","phone":"02-1234-5678","iat":1765430000,"jti":"q8Zr1x3Vb0aKc7mTn2Lp"}
 ```
 
 ## 4. 예제 코드
@@ -68,6 +70,7 @@ function makeWorkonToken(keyText, slug, user) {
   const iv = crypto.randomBytes(12);
   const payload = JSON.stringify({
     sub: user.sub, email: user.email, name: user.name, dept: user.dept,
+    title: user.title, phone: user.phone, // 선택 — 없으면 빼도 됩니다
     iat: Math.floor(Date.now() / 1000), jti: crypto.randomBytes(18).toString('base64url'),
   });
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
@@ -76,6 +79,8 @@ function makeWorkonToken(keyText, slug, user) {
   return Buffer.concat([Buffer.from([1]), iv, enc, cipher.getAuthTag()]).toString('base64url');
 }
 ```
+
+아래 다른 언어 예제에는 선택 칸 `title`·`phone`을 적지 않았습니다. 보낼 때는 `dept` 옆에 같은 이름으로 더하세요.
 
 ### Java (8 이상)
 

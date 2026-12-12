@@ -5,6 +5,7 @@ import { actionErrorText } from '@/lib/ok-json';
 import Papa from 'papaparse';
 import type { RegisterResult } from '@/app/api/admin/bulk-register/route';
 import { csvLine, CSV_BOM } from '@/lib/csv-cell';
+import { JOB_TITLE_MAX, PHONE_MAX } from '@/lib/writer-context-spec';
 
 interface CsvRow {
   row: number;
@@ -13,6 +14,7 @@ interface CsvRow {
   직원이름: string;
   이메일: string;
   직책: string;
+  연락처: string;
   권한: string;
   _error?: string;
 }
@@ -24,6 +26,8 @@ function validateRow(row: Omit<CsvRow, 'row' | '_error'>): string | null {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(row.이메일.trim())) return '이메일 형식 오류';
   const role = row.권한?.trim().toUpperCase();
   if (!['ADMIN', 'USER'].includes(role)) return '권한은 ADMIN 또는 USER';
+  if ((row.직책?.trim().length ?? 0) > JOB_TITLE_MAX) return `직책은 ${JOB_TITLE_MAX}자 이내`;
+  if ((row.연락처?.trim().length ?? 0) > PHONE_MAX) return `연락처는 ${PHONE_MAX}자 이내`;
   return null;
 }
 
@@ -53,6 +57,7 @@ export default function CsvRegisterTab() {
             직원이름: r['직원이름'] ?? '',
             이메일: r['이메일'] ?? '',
             직책: r['직책'] ?? '',
+            연락처: r['연락처'] ?? '',
             권한: r['권한'] ?? '',
           };
           return { row: i + 1, ...rowData, _error: validateRow(rowData) ?? undefined };
@@ -135,7 +140,7 @@ export default function CsvRegisterTab() {
       <div className="flex items-center justify-between p-4 bg-ws-accent-soft border border-ws-accent/30 rounded-xl">
         <div>
           <p className="text-sm font-semibold text-ws-accent-text">CSV 양식 다운로드</p>
-          <p className="text-xs text-slate-500 mt-0.5">헤더: 부서명, 상위부서명, 직원이름, 이메일, 직책, 권한(ADMIN/USER)</p>
+          <p className="text-xs text-slate-500 mt-0.5">헤더: 부서명, 상위부서명, 직원이름, 이메일, 직책, 연락처, 권한(ADMIN/USER) — 직책·연락처는 AI가 메일·공문 서명에 씁니다</p>
         </div>
         <a
           href="/templates/직원등록양식.csv"
@@ -198,7 +203,7 @@ export default function CsvRegisterTab() {
                       className="rounded accent-ws-accent"
                     />
                   </th>
-                  {['부서명', '이름', '이메일', '직책', '권한', '상태'].map(h => (
+                  {['부서명', '이름', '이메일', '직책', '연락처', '권한', '상태'].map(h => (
                     <th key={h} className="px-3 py-2.5 text-left text-xs font-semibold text-slate-500">{h}</th>
                   ))}
                 </tr>
@@ -219,6 +224,7 @@ export default function CsvRegisterTab() {
                     <td className="px-3 py-2.5 font-medium text-slate-900">{row.직원이름}</td>
                     <td className="px-3 py-2.5 text-slate-600">{row.이메일}</td>
                     <td className="px-3 py-2.5 text-slate-500">{row.직책}</td>
+                    <td className="px-3 py-2.5 text-slate-500">{row.연락처}</td>
                     <td className="px-3 py-2.5">
                       <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${
                         row.권한?.toUpperCase() === 'ADMIN'

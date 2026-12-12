@@ -50,6 +50,9 @@ export type PendingSignup = {
   existingUserId: string | null;
   /** (OIDC) 관리자 그룹(0115)에 든 값 — 만든 뒤 관리자로 올림 */
   adminGroup: string | null;
+  /** (링크) 그룹웨어가 준 직위·전화 — 비어 있는 칸만 채운다(2026-12-12). 옛 쿠키엔 없음 */
+  title?: string | null;
+  phone?: string | null;
   exp: number;
 };
 
@@ -74,7 +77,9 @@ export interface LinkIo {
   /** 쓴 토큰 차지 — 처음이면 참, 이미 썼으면 거짓 */
   claimJti(keyHash: string, organizationId: string, expiresAt: string): Promise<boolean>;
   checkSeats(departmentId: string): Promise<SeatCheck>;
-  createUser(a: { email: string; name: string; departmentId: string; consentVersion: string }): Promise<{ id: string } | 'taken'>;
+  createUser(a: { email: string; name: string; departmentId: string; consentVersion: string; jobTitle?: string | null; phone?: string | null }): Promise<{ id: string } | 'taken'>;
+  /** 직위·전화가 비어 있으면 채운다 — 직원이 '내 정보'에 적은 값은 덮지 않는다(2026-12-12). 못 쓰면 던진다 */
+  fillProfile?(a: { userId: string; jobTitle: string | null; phone: string | null }): Promise<void>;
   bindSubject(a: { organizationId: string; issuer: string; subject: string; userId: string }): Promise<void>;
   unbindSubject(a: { organizationId: string; issuer: string; subject: string }): Promise<void>;
   setConsent(userId: string, version: string): Promise<void>;
@@ -148,6 +153,16 @@ async function syncLinkDepartment(user: { id: string; role: 'ADMIN' | 'USER'; de
     await io.report('dept_sync', 'failed', orgId);
   }
   return user.departmentId;
+}
+
+/** 그룹웨어가 준 직위·전화로 빈 칸 채우기 — 실패해도 로그인은 그대로(기록만) */
+async function fillProfileQuietly(io: LinkIo, userId: string, jobTitle: string | null | undefined, phone: string | null | undefined, organizationId: string): Promise<void> {
+  if (!io.fillProfile || (!jobTitle && !phone)) return;
+  try {
+    await io.fillProfile({ userId, jobTitle: jobTitle ?? null, phone: phone ?? null });
+  } catch {
+    await io.report('profile', 'write_failed', organizationId);
+  }
 }
 
 async function bindQuietly(io: LinkIo, a: { organizationId: string; issuer: string; subject: string; userId: string }): Promise<void> {
@@ -225,12 +240,13 @@ export async function finishLinkLogin(slug: string, token: string | null, io: Li
       if (user.sso_consent_version !== LINK_CONSENT_VERSION) {
         const pending: PendingSignup = {
           v: 1, source: 'link', org: org.id, slug: org.slug, issuer: LINK_ISSUER, sub: c.sub, email: c.email, name: c.name,
-          deptLabel: c.dept, departmentId: ok.departmentId, existingUserId: user.id, adminGroup: null, exp: io.now() + SSO_PENDING_TTL_MS,
+          deptLabel: c.dept, departmentId: ok.departmentId, existingUserId: user.id, adminGroup: null, title: c.title, phone: c.phone, exp: io.now() + SSO_PENDING_TTL_MS,
         };
         return { redirect: SSO_CONSENT_PATH, pending: sealPending(pending, secret) };
       }
       const departmentId = await syncLinkDepartment({ id: user.id, role: ok.role, departmentId: ok.departmentId }, c.dept, link.dept_mappings, org.id, io);
       await bindQuietly(io, { organizationId: org.id, issuer: LINK_ISSUER, subject: c.sub, userId: user.id });
+      await fillProfileQuietly(io, user.id, c.title, c.phone, org.id);
       await io.record('login', c.email, { id: user.id, departmentId });
       const session = await io.mintSession({ id: user.id, email: user.email ?? c.email, name: ok.name, role: ok.role, departmentId, maxAgeS: LINK_SESSION_MAX_AGE_S });
       return { redirect: '/', session, maxAgeS: LINK_SESSION_MAX_AGE_S };
@@ -253,7 +269,7 @@ export async function finishLinkLogin(slug: string, token: string | null, io: Li
     }
     const pending: PendingSignup = {
       v: 1, source: 'link', org: org.id, slug: org.slug, issuer: LINK_ISSUER, sub: c.sub, email: c.email, name: c.name,
-      deptLabel: c.dept, departmentId: target.departmentId, existingUserId: null, adminGroup: null, exp: io.now() + SSO_PENDING_TTL_MS,
+      deptLabel: c.dept, departmentId: target.departmentId, existingUserId: null, adminGroup: null, title: c.title, phone: c.phone, exp: io.now() + SSO_PENDING_TTL_MS,
     };
     return { redirect: SSO_CONSENT_PATH, pending: sealPending(pending, secret) };
   } catch (error) {
@@ -310,6 +326,7 @@ export async function finishConsent(raw: string | null | undefined, accept: bool
         ? await syncLinkDepartment({ id: existing.id, role: ok.role, departmentId: ok.departmentId }, p.deptLabel, link?.dept_mappings, org.id, io)
         : ok.departmentId;
       await bindQuietly(io, { organizationId: org.id, issuer: p.issuer, subject: p.sub, userId: existing.id });
+      if (p.source === 'link') await fillProfileQuietly(io, existing.id, p.title, p.phone, org.id);
       await io.record('login', p.email, { id: existing.id, departmentId });
       const session = await io.mintSession({ id: existing.id, email: existing.email ?? p.email, name: ok.name, role: ok.role, departmentId, maxAgeS });
       return { redirect: '/', session, maxAgeS };
@@ -323,7 +340,7 @@ export async function finishConsent(raw: string | null | undefined, accept: bool
     const departmentId = (await io.departmentInOrg(p.departmentId, org.id)) ? p.departmentId : waiting;
     const blocked = await creatable(p.email, departmentId, org.id, io);
     if (blocked) throw new LinkFail(blocked, 'creatable');
-    const created = await io.createUser({ email: p.email, name: p.name, departmentId, consentVersion: LINK_CONSENT_VERSION });
+    const created = await io.createUser({ email: p.email, name: p.name, departmentId, consentVersion: LINK_CONSENT_VERSION, jobTitle: p.title ?? null, phone: p.phone ?? null });
     if (created === 'taken') throw new LinkFail('sso_email_taken', 'taken');
     await io.logProvisioned({ userId: created.id, departmentId, organizationId: org.id, source: p.source, mapped: departmentId !== waiting });
     await bindQuietly(io, { organizationId: org.id, issuer: p.issuer, subject: p.sub, userId: created.id });

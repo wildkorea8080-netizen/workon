@@ -100,10 +100,10 @@ export function defaultLinkIo(meta: { ip: string | null; userAgent: string | nul
       return true;
     },
     checkSeats: (departmentId) => checkUserSeats(departmentId, 1),
-    async createUser({ email, name, departmentId, consentVersion }) {
+    async createUser({ email, name, departmentId, consentVersion, jobTitle, phone }) {
       const now = new Date().toISOString();
       const { data, error } = await supabaseAdmin.from('users')
-        .insert({ email, full_name: name, role: 'USER', department_id: departmentId, sso_provisioned_at: now, sso_consent_at: now, sso_consent_version: consentVersion })
+        .insert({ email, full_name: name, role: 'USER', department_id: departmentId, sso_provisioned_at: now, sso_consent_at: now, sso_consent_version: consentVersion, job_title: jobTitle ?? null, phone: phone ?? null })
         .select('id').single();
       if (error?.code === '23505') return 'taken';
       if (error || !data) throw new LinkIoError('user_create');
@@ -115,6 +115,14 @@ export function defaultLinkIo(meta: { ip: string | null; userAgent: string | nul
     async unbindSubject({ organizationId, issuer, subject }) {
       const { error } = await supabaseAdmin.from('org_sso_subjects').delete().eq('organization_id', organizationId).eq('issuer', issuer).eq('subject', subject);
       if (error) throw new LinkIoError('subject_delete');
+    },
+    async fillProfile({ userId, jobTitle, phone }) {
+      // 비어 있는 칸만 — 직원이 '내 정보'에 적은 값은 덮지 않는다
+      for (const [column, value] of [['job_title', jobTitle], ['phone', phone]] as const) {
+        if (!value) continue;
+        const { error } = await supabaseAdmin.from('users').update({ [column]: value }).eq('id', userId).is(column, null);
+        if (error) throw new LinkIoError('profile_write');
+      }
     },
     async setConsent(userId, version) {
       const { error } = await supabaseAdmin.from('users').update({ sso_consent_at: new Date().toISOString(), sso_consent_version: version }).eq('id', userId);

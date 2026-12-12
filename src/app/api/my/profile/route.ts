@@ -32,7 +32,7 @@ export async function PUT(request: Request) {
   if (!body) return fail(BAD_BODY_MESSAGE, 400);
   const parsed = parseProfile(body);
   if (!parsed.ok) return fail(parsed.message, 400);
-  const { error } = await supabaseAdmin.from('users').update({ job_title: parsed.jobTitle, phone: parsed.phone }).eq('id', session.user.id).is('deleted_at', null);
+  const { error } = await supabaseAdmin.from('users').update({ job_title: parsed.jobTitle, position: parsed.jobTitle, phone: parsed.phone }) // 옛 직책 칸(position)도 같게 — 비우면 둘 다 지운다.eq('id', session.user.id).is('deleted_at', null);
   if (error) return fail('지금 내 정보를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 503);
   return NextResponse.json({ ok: true, data: { jobTitle: parsed.jobTitle, phone: parsed.phone } });
 }

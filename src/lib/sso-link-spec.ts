@@ -31,7 +31,10 @@ export const LINK_CONSENT = {
   refuse: '동의하지 않으면 그룹웨어 링크로 들어올 수 없습니다(계정을 만들지 않으며, 받은 정보도 저장하지 않습니다).',
 } as const;
 
-export type LinkClaims = { sub: string; email: string; name: string; dept: string | null; iat: number; jti: string };
+export type LinkClaims = { sub: string; email: string; name: string; dept: string | null; title: string | null; phone: string | null; iat: number; jti: string };
+
+/** 선택 칸 직위·전화(2026-12-12) — '내 정보'와 같은 30자. 비었거나 길면 없는 것으로(로그인은 막지 않음) */
+export const LINK_PROFILE_MAX = 30;
 export type LinkTokenFailure = 'format' | 'version' | 'decrypt' | 'claims' | 'expired' | 'future';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -41,6 +44,14 @@ const B64URL = /^[A-Za-z0-9_-]+$/;
 /** 사번·이름·부서 다듬기 — NFC·제어/보이지 않는 글자 빼기·공백 하나로 */
 function cleanText(v: unknown): string {
   return typeof v === 'string' ? v.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim() : '';
+}
+
+/** 선택 한 줄 칸 — 없으면 null, 글이 아니면 'bad', 다듬어 비었거나 너무 길면 null. 꺾쇠는 뺀다(작성자 정보로 프롬프트에 실림) */
+function optionalLine(v: unknown, max: number): string | null | 'bad' {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string') return 'bad';
+  const s = cleanText(v).replace(/[<>]/g, '').trim();
+  return s && s.length <= max ? s : null;
 }
 
 /** 평문 칸 검사 — 꼴이 틀리면 null(무엇이 틀렸는지는 내보내지 않는다 — 기록에도 사번·이메일을 남기지 않으므로) */
@@ -59,7 +70,10 @@ export function parseLinkClaims(raw: unknown): LinkClaims | null {
   if (r.dept !== undefined && r.dept !== null && (typeof r.dept !== 'string' || dept.length > 100)) return null;
   if (!JTI.test(jti)) return null;
   if (typeof iat !== 'number' || !Number.isInteger(iat) || iat <= 0) return null;
-  return { sub, email, name, dept: dept || null, iat, jti };
+  const title = optionalLine(r.title, LINK_PROFILE_MAX);
+  const phone = optionalLine(r.phone, LINK_PROFILE_MAX);
+  if (title === 'bad' || phone === 'bad') return null;
+  return { sub, email, name, dept: dept || null, title, phone, iat, jti };
 }
 
 /** 토큰 풀기 — 판 번호·AAD(slug)·태그·칸 꼴·시간. 한 번만(jti)은 DB가 본다 */

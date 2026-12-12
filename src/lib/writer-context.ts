@@ -10,11 +10,11 @@ let lastReported = 0;
 export async function readWriterContext(userId: string, departmentId: string): Promise<WriterContext | null> {
   try {
     const [user, dept] = await Promise.all([
-      supabaseAdmin.from('users').select('full_name, email, job_title, phone').eq('id', userId).maybeSingle(),
+      supabaseAdmin.from('users').select('full_name, email, job_title, position, phone').eq('id', userId).maybeSingle(),
       supabaseAdmin.from('departments').select('name, organization_id').eq('id', departmentId).maybeSingle(),
     ]);
     if (user.error || dept.error) throw new Error('read');
-    const u = user.data as { full_name: string | null; email: string | null; job_title: string | null; phone: string | null } | null;
+    const u = user.data as { full_name: string | null; email: string | null; job_title: string | null; position: string | null; phone: string | null } | null;
     const d = dept.data as { name: string | null; organization_id: string | null } | null;
     let org: { name: string | null; writing_guide: string | null } | null = null;
     if (d?.organization_id) {
@@ -26,7 +26,8 @@ export async function readWriterContext(userId: string, departmentId: string): P
       orgName: cleanLine(org?.name, 100),
       departmentName: cleanLine(d?.name, 100),
       name: cleanLine(u?.full_name, 50),
-      jobTitle: cleanLine(u?.job_title, 30),
+      // 직위는 '내 정보'(0142)가 적은 job_title, 없으면 CSV 일괄 등록이 예전부터 적던 직책(users.position, 0005)
+      jobTitle: cleanLine(u?.job_title ?? u?.position, 30),
       phone: cleanLine(u?.phone, 30),
       email: cleanLine(u?.email, 254),
       orgGuide: cleanGuide(org?.writing_guide)?.slice(0, 2000) ?? null,

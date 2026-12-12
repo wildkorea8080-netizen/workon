@@ -42,7 +42,9 @@ type World = {
   elsewhere: Set<string>;
   orgStatus: string;
   events: string[];
-  created: { email: string; departmentId: string }[];
+  created: { email: string; departmentId: string; jobTitle?: string | null; phone?: string | null }[];
+  profiles: { userId: string; jobTitle: string | null; phone: string | null }[];
+  profileFails?: boolean;
   consents: string[];
   moves: { to: string }[];
 };
@@ -51,7 +53,7 @@ function world(over: Partial<World> = {}): World {
   return {
     users: [], subjects: [], usedJti: new Set(), waiting: WAITING, linkEnabled: true, domains: ['kfia.or.kr'],
     mappings: [{ value: '총무팀', departmentId: GENERAL }], seatsOk: true, elsewhere: new Set(), orgStatus: 'active',
-    events: [], created: [], consents: [], moves: [], ...over,
+    events: [], created: [], consents: [], moves: [], profiles: [], ...over,
   };
 }
 
@@ -74,12 +76,13 @@ function ioOf(w: World): LinkIo {
     async emailElsewhere(email) { return w.elsewhere.has(email); },
     async claimJti(k) { if (w.usedJti.has(k)) return false; w.usedJti.add(k); return true; },
     async checkSeats() { return w.seatsOk ? { ok: true, used: 1, limit: 10, remaining: 9 } : { ok: false, status: 403, code: 'SEAT_LIMIT', message: 'x' }; },
-    async createUser({ email, name, departmentId }) {
+    async createUser({ email, name, departmentId, jobTitle, phone }) {
       const id = `u-${w.users.length + 1}`;
       w.users.push({ id, email, full_name: name, role: 'USER', department_id: departmentId, is_active: true, deleted_at: null, is_super_admin: false, sso_consent_version: LINK_CONSENT_VERSION, org: ORG });
-      w.created.push({ email, departmentId });
+      w.created.push({ email, departmentId, ...(jobTitle || phone ? { jobTitle, phone } : {}) });
       return { id };
     },
+    async fillProfile(a) { if (w.profileFails) throw new Error('db'); w.profiles.push(a); },
     async bindSubject({ organizationId, issuer, subject, userId }) {
       w.subjects = w.subjects.filter((s) => !(s.org === organizationId && s.issuer === issuer && s.sub === subject));
       w.subjects.push({ org: organizationId, issuer, sub: subject, userId });
@@ -354,5 +357,48 @@ describe('규격 문서의 Node 예제', () => {
     const t = make(KEY_TEXT, SLUG, { sub: 'E1001', email: 'hong@kfia.or.kr', name: '홍길동', dept: '총무팀' });
     const r = openLinkToken(t, KEY, SLUG, Math.floor(Date.now() / 1000));
     expect(r.ok && r.claims.sub).toBe('E1001');
+  });
+});
+
+
+describe('그룹웨어가 준 직위·전화(2026-12-12)', () => {
+  it('선택 칸 — 다듬어 받고, 길면 버리고(로그인은 그대로), 글이 아니면 토큰 거절', () => {
+    const c = parseLinkClaims(claims({ title: '  대리 ', phone: '02-1234-5678' }))!;
+    expect([c.title, c.phone]).toEqual(['대리', '02-1234-5678']);
+    expect(parseLinkClaims(claims())!.title).toBeNull();
+    expect(parseLinkClaims(claims({ title: 'x'.repeat(31) }))!.title).toBeNull();
+    expect(parseLinkClaims(claims({ title: '<팀장>' }))!.title).toBe('팀장');
+    expect(parseLinkClaims(claims({ title: 3 }))).toBeNull();
+    expect(parseLinkClaims(claims({ phone: ['02'] }))).toBeNull();
+  });
+  it('처음 온 직원 — 동의 뒤 만들 때 직위·전화를 함께 넣는다', async () => {
+    const w = world();
+    const out = await finishLinkLogin(SLUG, tokenOf(claims({ title: '대리', phone: '02-1234-5678' })), ioOf(w), SECRET);
+    expect(w.created).toEqual([]);
+    await finishConsent(out.pending, true, ioOf(w), SECRET);
+    expect(w.created).toEqual([{ email: 'hong@kfia.or.kr', departmentId: GENERAL, jobTitle: '대리', phone: '02-1234-5678' }]);
+  });
+  it('있는 직원 — 로그인마다 빈 칸 채우기를 부르고(덮지 않는 것은 DB 몫), 못 써도 들어간다', async () => {
+    const w = world();
+    const u = addUser(w, {}, 'E1001');
+    const out = await finishLinkLogin(SLUG, tokenOf(claims({ title: '대리' })), ioOf(w), SECRET);
+    expect(out.session).toBeDefined();
+    expect(w.profiles).toEqual([{ userId: u.id, jobTitle: '대리', phone: null }]);
+    const w2 = world({ profileFails: true });
+    addUser(w2, {}, 'E1001');
+    const out2 = await finishLinkLogin(SLUG, tokenOf(claims({ phone: '02-1' })), ioOf(w2), SECRET);
+    expect(out2.session).toBeDefined();
+    expect(w2.events).toContain('report:profile:write_failed');
+  });
+  it('직위·전화가 없으면 부르지 않는다, 동의를 거친 있는 직원도 채운다', async () => {
+    const w = world();
+    addUser(w, {}, 'E1001');
+    await finishLinkLogin(SLUG, tokenOf(claims()), ioOf(w), SECRET);
+    expect(w.profiles).toEqual([]);
+    const w2 = world();
+    const u = addUser(w2, { sso_consent_version: null });
+    const out = await finishLinkLogin(SLUG, tokenOf(claims({ phone: '02-9' })), ioOf(w2), SECRET);
+    await finishConsent(out.pending, true, ioOf(w2), SECRET);
+    expect(w2.profiles).toEqual([{ userId: u.id, jobTitle: null, phone: '02-9' }]);
   });
 });
