@@ -1,5 +1,6 @@
 'use client';
 
+import { readWeekdayCheck, type WeekdayMismatch } from '@/lib/weekday-check';
 import { LOGIN_AGAIN_LABEL, questionToRestore, sessionEndedText } from '@/lib/session-ended';
 import { AGENT_UNUSABLE_NOTE, AGENT_UNUSABLE_PLACEHOLDER, agentUnusable } from '@/lib/agent-unusable';
 import { findJumpTarget, JUMP_HIGHLIGHT_MS, jumpDomId, takePendingJump } from '@/lib/chat-jump';
@@ -86,6 +87,8 @@ interface Message {
   numberCheck?: string[];
   /** 답변 근거에는 없었지만 문서를 다시 찾아 확인한 숫자(2026-11-08) */
   numberRechecked?: RecheckedNumber[];
+  /** 날짜와 맞지 않는 요일(2026-12-13) */
+  weekdayCheck?: WeekdayMismatch[];
   /** 참고 문서 없이 답함 — 문서를 못 불러와 일반 답변으로 받은 응답 */
   documentsSkipped?: boolean;
   /** '문서 좁히기'로 고른 태그로 찾은 답(2026-11-23) */
@@ -368,6 +371,7 @@ export default function ChatInterface({
                 files?: { id: string; file_name: string; size_bytes: number }[];
                 attachments?: { id: string; file_name: string }[];
                 number_check?: { unverified?: string[]; rechecked?: unknown };
+                weekday_check?: unknown;
                 documents_skipped?: boolean;
                 stopped?: boolean;
                 history_dropped?: unknown;
@@ -398,6 +402,9 @@ export default function ChatInterface({
                 : undefined,
               numberRechecked: m.role === 'assistant' && readRechecked(m.source_references?.number_check?.rechecked).length
                 ? readRechecked(m.source_references?.number_check?.rechecked)
+                : undefined,
+              weekdayCheck: m.role === 'assistant' && readWeekdayCheck(m.source_references?.weekday_check).length
+                ? readWeekdayCheck(m.source_references?.weekday_check)
                 : undefined,
               documentsSkipped: m.role === 'assistant' && m.source_references?.documents_skipped === true
                 ? true
@@ -919,6 +926,9 @@ export default function ChatInterface({
             // 문서를 다시 찾아 확인한 숫자(2026-11-08)
             const rechecked = readRechecked(payload.number_check?.rechecked);
             if (bubbleShown && rechecked.length > 0) patchAssistant({ numberRechecked: rechecked });
+            // 날짜와 맞지 않는 요일(2026-12-13)
+            const weekdays = readWeekdayCheck(payload.weekday_check);
+            if (bubbleShown && weekdays.length > 0) patchAssistant({ weekdayCheck: weekdays });
           } else if (name === 'error') {
             gotError = true;
             const retryable = keepFailed({ phase: 'stream_error' });
@@ -1172,6 +1182,7 @@ export default function ChatInterface({
               files={msg.files}
               numberCheck={msg.numberCheck}
               numberRechecked={msg.numberRechecked}
+              weekdayCheck={msg.weekdayCheck}
               documentsSkipped={msg.documentsSkipped}
               docTags={msg.docTags}
               basisDate={msg.basisDate}

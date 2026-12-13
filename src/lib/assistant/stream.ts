@@ -17,6 +17,7 @@ import { researchNumbers } from './number-research';
 import { searchLikeChat } from '@/lib/capabilities/doc-search';
 import type { RetrievedChunk } from '@/lib/db';
 import type { NumberCheck } from './persist';
+import { findWeekdayMismatches } from '@/lib/weekday-check';
 import { noda, nodaErrorFields, nodaTenant, NodaError, VERIFY_TIMEOUT_MS, type NodaVerifyResult } from '@/lib/noda';
 import { appLookupRunner, runAppIntermediateSteps, type AppStepRecord } from '@/lib/apps/pipeline';
 import { appDocSearchRunner } from '@/lib/apps/app-doc-lookup';
@@ -644,6 +645,9 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
     if (research.rechecked.length) numberCheck = { unverified: research.unverified, rechecked: research.rechecked };
   }
 
+  // 날짜와 요일 맞대기(2026-12-13) — 달력을 실어도 모델이 요일을 틀린다('1. 16.(금)' — 토요일). 모든 답에서, 답은 고치지 않고 알린다
+  const weekdayCheck = findWeekdayMismatches(result.text);
+
   // NODA 답변 검증 — 저장 전에 불러 결과를 함께 저장한다(감사 기록). 화면 목록에는 더하지 않는다(판정 R1)
   // 멈춘 답은 검증하지 않는다(받은 데까지라 근거 대조가 뜻이 없다)
   const verify = result.stopped ? null : await verifyTurn(turn, result.text, deps.verify ?? defaultVerify);
@@ -670,6 +674,7 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
       appMaterial,
       appDocuments: turn.appDocuments,
       numberCheck,
+      weekdayCheck,
       documentsSkipped: turn.documentsSkipped,
       docTags: turn.docTags,
       basisDate: turn.basisDate,
@@ -730,7 +735,7 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
     }
   }
 
-  send({ event: 'done', data: { usage: result.usage, title, number_check: numberCheck, ...(saveError ? {} : { message_id: messageIds.assistant }), ...(result.stopped ? { stopped: true } : {}), ...(turn.historyDropped ? { history_dropped: turn.historyDropped } : {}) } });
+  send({ event: 'done', data: { usage: result.usage, title, number_check: numberCheck, ...(weekdayCheck.length ? { weekday_check: { mismatches: weekdayCheck } } : {}), ...(saveError ? {} : { message_id: messageIds.assistant }), ...(result.stopped ? { stopped: true } : {}), ...(turn.historyDropped ? { history_dropped: turn.historyDropped } : {}) } });
   // 결과 보내기 — 답을 다 보낸 뒤 그 자리에서 한 번(2026-11-27, 예전엔 5분 실행기를 기다림). 실패하면 실행기가 다시 보낸다
   const sendNow = deps.deliverNow ?? (deps.enqueueOutbound ? null : deliverNow);
   if (queuedDelivery && sendNow) await sendNow(messageIds.assistant).catch(() => undefined);

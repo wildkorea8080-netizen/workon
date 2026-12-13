@@ -1,4 +1,5 @@
 // src/lib/assistant/persist.ts
+import type { WeekdayMismatch } from '@/lib/weekday-check';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { estimateCostUsd, estimateCostKrw } from '@/lib/models';
 import { reportUsageLogFailure } from '@/lib/usage-log-failure';
@@ -30,6 +31,8 @@ export interface MessageRowInput {
   agentVersion: number;
   /** 숫자 확인 결과. 확인되지 않은 숫자가 있을 때만 답변 행에 싣는다 */
   numberCheck?: NumberCheck | null;
+  /** 날짜와 맞지 않는 요일(2026-12-13). 있을 때만 답변 행에 `weekday_check`로 싣는다 */
+  weekdayCheck?: WeekdayMismatch[];
   /** 참고 문서 없이 답한 턴. 참일 때만 답변 행에 `documents_skipped: true`를 싣는다(지난 대화에서도 표시) */
   documentsSkipped: boolean;
   /** '문서 좁히기'로 고른 태그 — 있을 때만 답변 행에 `doc_tags`(지난 대화에서도 표시, 2026-11-23) */
@@ -122,6 +125,7 @@ export function buildMessageRows(input: MessageRowInput): Record<string, unknown
         ...(input.numberCheck && (input.numberCheck.unverified.length || input.numberCheck.rechecked?.length)
           ? { number_check: { unverified: input.numberCheck.unverified, ...(input.numberCheck.rechecked?.length ? { rechecked: input.numberCheck.rechecked } : {}) } }
           : {}),
+        ...(input.weekdayCheck?.length ? { weekday_check: { mismatches: input.weekdayCheck } } : {}),
         ...(input.documentsSkipped ? { documents_skipped: true } : {}),
         ...(input.stopped ? { stopped: true } : {}),
         ...(input.historyDropped ? { history_dropped: input.historyDropped } : {}),

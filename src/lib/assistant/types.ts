@@ -1,4 +1,5 @@
 // src/lib/assistant/types.ts
+import type { WeekdayMismatch } from '@/lib/weekday-check';
 import type { LlmMessage, LlmTool, LlmUsage } from '@/lib/llm/types';
 import type { Capability, TurnContext, GeneratedFileRef } from '@/lib/capabilities/types';
 import type { ToolSource } from '@/lib/connectors';
@@ -25,7 +26,7 @@ export type TurnEvent =
   | { event: 'tool_end'; data: { name: string; ok: boolean; sources: ToolSource[]; files: GeneratedFileRef[] } }
   | { event: 'tool_limit'; data: { rounds: number } }
   | { event: 'error'; data: { message: string } }
-  | { event: 'done'; data: { usage: LlmUsage; title: string | null; number_check: { unverified: string[]; rechecked?: { value: string; source: string }[] } | null; message_id?: string; stopped?: boolean; history_dropped?: number } };
+  | { event: 'done'; data: { usage: LlmUsage; title: string | null; number_check: { unverified: string[]; rechecked?: { value: string; source: string }[] } | null; weekday_check?: { mismatches: WeekdayMismatch[] }; message_id?: string; stopped?: boolean; history_dropped?: number } };
 
 export type SendEvent = (event: TurnEvent) => void;
 

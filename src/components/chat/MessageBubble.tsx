@@ -1,5 +1,6 @@
 'use client';
 
+import { weekdayCheckNote, type WeekdayMismatch } from '@/lib/weekday-check';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 // GFM 표 지원. 없으면 표가 문단으로 취급돼 파이프 문자가 그대로 보이고,
@@ -50,6 +51,8 @@ interface MessageBubbleProps {
   numberCheck?: string[];
   /** 답변 근거에는 없었지만 문서를 다시 찾아 확인한 숫자(2026-11-08) — 확인되지 않은 숫자 안내와 따로 */
   numberRechecked?: RecheckedNumber[];
+  /** 날짜와 맞지 않는 요일(2026-12-13) — 답변 글은 그대로 둔다 */
+  weekdayCheck?: WeekdayMismatch[];
   /** 참고 문서 없이 일반 답변으로 받은 응답 — 말풍선 위에 작게 알린다 */
   documentsSkipped?: boolean;
   /** '문서 좁히기'로 고른 태그로 찾은 답(2026-11-23) — 말풍선 위에 작게 */
@@ -76,7 +79,7 @@ interface MessageBubbleProps {
 }
 
 export default function MessageBubble({
-  role, content, imagePreviews, attachments, sources, links, files, numberCheck, numberRechecked,
+  role, content, imagePreviews, attachments, sources, links, files, numberCheck, numberRechecked, weekdayCheck,
   documentsSkipped, docTags, basisDate, stopped, historyDropped, badge, refusal, refusalDisabled, onRetry, onSkipDocuments, onOpenSource, onQuote, error,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false);
@@ -316,6 +319,13 @@ export default function MessageBubble({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
             </svg>
             <span className="break-words">{NUMBER_CHECK_NOTE(numberCheck)}</span>
+          </div>
+        )}
+
+        {/* 날짜와 요일 맞대기(2026-12-13) — 달력을 실어도 모델이 요일을 틀린다. 실제 요일을 알린다 */}
+        {!isUser && !error && weekdayCheck && weekdayCheck.length > 0 && (
+          <div role="note" aria-label="날짜와 맞지 않는 요일" className="mt-2 w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+            <span className="break-words">{weekdayCheckNote(weekdayCheck)}</span>
           </div>
         )}
 
