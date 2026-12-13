@@ -294,6 +294,8 @@ export async function runToolLoop(args: LoopArgs, send: SendEvent): Promise<Loop
       } else if (event.type === 'server_tool_use') {
         // 웹 검색이 돌기 시작함 — 화면에 '찾는 중'(우리가 실행하지 않는다). 동적 거르기의 코드 실행은 보이지 않는다
         if (event.name === 'web_search') send({ event: 'tool_start', data: { name: 'web_search', input: event.input } });
+        // 서버 도구 앞뒤 글도 띄운다(2026-12-14 실제 API — Opus 5가 '검색해 보겠습니다.결과 형식이 달라서…'로 붙여 냈다)
+        breakBeforeText = true;
       } else if (event.type === 'server_tool_result') {
         const found = event.sources.slice(0, WEB_RESULT_LINKS).map((s) => ({ title: s.title, url: s.url }));
         searchedLinks.push(...found);

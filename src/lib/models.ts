@@ -30,6 +30,13 @@ export interface ModelDefinition {
    * Sonnet 4.6·Opus 5·Sonnet 5 이후, 그 전 모델은 `web_search_20250305`. 없으면 웹 검색을 싣지 않는다
    */
   webSearchTool?: 'web_search_20260209' | 'web_search_20250305';
+  /**
+   * 이 모델이 아무것도 정하지 않으면 생각(thinking)부터 하는가(2026-12-14). Opus 5·Sonnet 5는 그렇다 — 생각 토큰이
+   * 출력 상한(max_tokens) 안에서 먼저 쓰여, 제목(40)·분류(60)처럼 작은 상한의 호출은 빈 글로 끝나고 중간 단계는
+   * 상한에 닿아 멈춘다(실제 API로 확인). 이 코드의 출력 상한은 모두 생각하지 않는 모델 기준이라, 참이면 어댑터가
+   * 생각을 끈다(`thinking: {type: 'disabled'}`)
+   */
+  thinksByDefault?: boolean;
 }
 
 /** 웹 검색 한 번의 값(USD) — Anthropic 공식 $10 / 1,000회(토큰과 따로). 기록 시점 원가(cost_usd)에 더한다 */
@@ -57,17 +64,20 @@ export const MODELS: Record<string, ModelDefinition> = {
     contextWindow: 1_000_000,
     note: '가장 정확합니다. 법령 해석·복잡한 보고서처럼 틀리면 곤란한 일에 씁니다.',
     webSearchTool: 'web_search_20260209',
+    thinksByDefault: true,
   },
   'claude-sonnet-5': {
     id: 'claude-sonnet-5',
     provider: 'anthropic',
     label: 'Claude Sonnet 5',
-    inputPerMTok: 3,
-    outputPerMTok: 15,
+    // 공식 가격표 $2 / $10(2026-12-14 확인 — 출시 때 '9월부터 $3 / $15'로 예고했다가 거둠). 예전 값 3 / 15는 원가를 1.5배로 적었다
+    inputPerMTok: 2,
+    outputPerMTok: 10,
     enabled: true,
     contextWindow: 1_000_000,
-    note: '균형형. Sonnet 4.6과 같은 단가로 더 나은 품질을 냅니다.',
+    note: '균형형. Sonnet 4.6보다 싼 단가로 더 나은 품질을 냅니다.',
     webSearchTool: 'web_search_20260209',
+    thinksByDefault: true,
   },
   'claude-haiku-4-5': {
     id: 'claude-haiku-4-5',

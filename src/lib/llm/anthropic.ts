@@ -1,7 +1,7 @@
 // src/lib/llm/anthropic.ts
 import { ANTHROPIC_API_KEY } from '@/lib/config';
 import type { LlmAdapter, LlmRequest, LlmStreamEvent, LlmUsage, LlmCompletion, LlmMessage, LlmWebSource } from './types';
-import { getModel } from '@/lib/models';
+import { getModel, MODELS } from '@/lib/models';
 import { LlmApiError } from './errors';
 
 /** 이 저장소에서 Anthropic 주소가 나오는 곳은 여기뿐이다 (tests/llm-boundary.test.ts) */
@@ -22,7 +22,9 @@ export function toAnthropicBody(req: LlmRequest, stream: boolean): Record<string
     messages: req.messages.map(toAnthropicMessage),
   };
   if (stream) body.stream = true;
-  if (req.system) body.system = req.system;
+  const thinkingOff = MODELS[req.model]?.thinksByDefault === true;
+  // 생각부터 하는 모델은 끈다 — 출력 상한이 모두 생각하지 않는 모델 기준이다(models.ts thinksByDefault)
+  if (thinkingOff) body.thinking = { type: 'disabled' };
   const tools: Record<string, unknown>[] = (req.tools ?? []).map((tool) => ({
     name: tool.name,
     description: tool.description,
@@ -34,8 +36,16 @@ export function toAnthropicBody(req: LlmRequest, stream: boolean): Record<string
     body.tools = tools;
     if (req.toolChoice) body.tool_choice = { type: req.toolChoice };
   }
+  const system = thinkingOff && tools.length ? `${req.system ?? ''}${req.system ? '\n\n' : ''}${THINKING_OFF_TOOL_NOTE}` : req.system;
+  if (system) body.system = system;
   return body;
 }
+
+/**
+ * 생각을 끈 모델에 도구를 줄 때 붙이는 한 줄(Anthropic 안내 — 생각을 끄면 도구 호출을 글로 적거나 내부 태그를 내보내는 일이 가끔 있다)
+ */
+export const THINKING_OFF_TOOL_NOTE =
+  '도구를 쓸 때는 앞에 짧은 문장 하나를 써도 됩니다. 어떤 도구로도 요청을 할 수 없으면 짐작하지 말고 그렇다고 말하세요. 답에 내부·시스템 XML 태그를 넣지 마세요.';
 
 /** 업체 블록 그대로(provider_raw)는 그 블록으로 — 서버 도구를 쓴 응답을 이어 부를 때 바꾸지 않고 돌려준다 */
 function toAnthropicMessage(m: LlmMessage): Record<string, unknown> {
