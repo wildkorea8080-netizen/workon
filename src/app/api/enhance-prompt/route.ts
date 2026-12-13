@@ -67,7 +67,7 @@ export async function POST(request: NextRequest) {
 
     const result = await complete({
       model: await resolveModelForDepartment(actor.departmentId),
-      maxTokens: 512,
+      maxTokens: 1024,
       messages: [{ role: 'user', content: userMessage }],
     });
 

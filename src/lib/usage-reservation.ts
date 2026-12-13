@@ -26,6 +26,9 @@ export const RESERVATION_FINAL_OUTPUT_TOKENS = 4096;
  * (출력 상한만큼), 중간 단계·분류는 중간 단계 출력 상한, 마지막 단계는 마지막 출력 상한으로 센다. 긴 첨부를 나눠 추리면 조각마다 한 번 더.
  * 조회 결과·되돌아가 다시 하는 단계의 늘어난 입력은 넣지 않는다 — 실제 사용은 실행이 끝난 뒤 사용 기록으로 센다
  */
+/** 긴 첨부 조각 하나를 추리는 시도 수 — long-input의 APP_DIGEST_ATTEMPTS와 같은 값(시험이 맞대 본다) */
+export const RESERVATION_DIGEST_ATTEMPTS = 2;
+
 export function estimateRunCostKrw(a: { modelId: string; calls: number; baseChars: number; digest?: { pieces: number; chars: number }; webSearches?: number }): number {
   const calls = Math.max(1, Math.floor(a.calls));
   const base = Math.max(0, Math.floor(a.baseChars));
@@ -35,8 +38,9 @@ export function estimateRunCostKrw(a: { modelId: string; calls: number; baseChar
     output += i === calls - 1 ? RESERVATION_FINAL_OUTPUT_TOKENS : RESERVATION_STEP_OUTPUT_TOKENS;
   }
   if (a.digest && a.digest.pieces > 0) {
-    input += Math.max(0, Math.floor(a.digest.chars)) + a.digest.pieces * Math.min(base, 20_000);
-    output += a.digest.pieces * RESERVATION_STEP_OUTPUT_TOKENS;
+    // 조각마다 상한에 닿으면 한 번 더 추린다(APP_DIGEST_ATTEMPTS) — 넉넉히 그만큼
+    input += RESERVATION_DIGEST_ATTEMPTS * (Math.max(0, Math.floor(a.digest.chars)) + a.digest.pieces * Math.min(base, 20_000));
+    output += RESERVATION_DIGEST_ATTEMPTS * a.digest.pieces * RESERVATION_STEP_OUTPUT_TOKENS;
   }
   // 웹 검색 조회(2026-11-26) — 호출마다 검색 요금(APP_WEB_LOOKUP_MAX_USES번)을 넉넉히. 토큰은 calls에 이미 들어 있다
   const searches = Math.max(0, Math.floor(a.webSearches ?? 0)) * APP_WEB_LOOKUP_MAX_USES;

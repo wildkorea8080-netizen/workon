@@ -143,6 +143,22 @@ export const APP_LOOKUP_QUERY_MAX = 200;
 /** 데이터 표 계산(2026-11-26) — 계산 지시를 쓰는 AI 호출 수(처음 + 틀렸을 때 한 번 더). 예상 호출 수·사용량 예약도 이 수로 셈 */
 export const APP_DATA_LOOKUP_ATTEMPTS = 2;
 export const APP_LOOKUP_OUTPUT_MAX = 6000;
+/**
+ * 조사 단계(2026-12-13) — 조회 하나에 싣는 글 상한과 단계 전체 상한. 예전엔 조회 결과를 이어 붙인 뒤 6,000자에서 잘라,
+ * 앞 조회가 법령 전문(수천 자)이면 뒤 조회(입찰공고 등)가 통째로 빠졌다
+ */
+export const APP_RESEARCH_ITEM_MAX = APP_LOOKUP_OUTPUT_MAX;
+export const APP_RESEARCH_OUTPUT_MAX = 15_000;
+/**
+ * 조사 단계의 조회어 끝 '제N조' — 조문 본문 도구는 조문 번호를 따로 받는데 조사 단계의 줄은 `도구: 조회어` 하나라,
+ * '…시행령 제25조'가 법령 이름으로만 가 전문의 앞부분(제1조부터)이 왔다(2026-12-13 실제 모델). 끝의 조문을 떼어 번호로
+ */
+export function splitArticleQuery(query: string): { query: string; article: string } | null {
+  const m = /^(.*?\S)\s*(제\s*\d{1,4}\s*조(?:\s*의\s*\d{1,3})?(?:\s*제?\s*\d{1,3}\s*[항호목])*)\s*$/.exec(query.trim());
+  if (!m) return null;
+  const article = lookupArticleNumber(m[2]);
+  return article ? { query: m[1].trim(), article } : null;
+}
 export const isLookupTool = (v: unknown): v is AppLookupTool => typeof v === 'string' && Object.prototype.hasOwnProperty.call(APP_LOOKUP_TOOLS, v);
 const PLACEHOLDER = /\{\{([a-z][a-z0-9_]{0,31})\}\}/g;
 /**
@@ -228,7 +244,8 @@ export function researchPlanLines(text: string | undefined, tools: readonly AppL
   const out: Array<{ tool: AppLookupTool; query: string }> = [];
   for (const line of lines) {
     if (out.length >= room) break;
-    const m = /^([a-z_]+)\s*[:：]\s*(.+)$/.exec(line);
+    // 도구 이름에 숫자도 든다(g2b_search_bids — 2026-12-13 전엔 [a-z_]+라 조사 단계가 나라장터를 한 번도 부르지 못했다)
+    const m = /^([a-z][a-z0-9_]*)\s*[:：]\s*(.+)$/.exec(line);
     if (!m) continue;
     const tool = m[1] as AppLookupTool;
     const query = m[2].replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').replace(/\s+/g, ' ').trim();

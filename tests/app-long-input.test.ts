@@ -78,11 +78,15 @@ describe('digestPieces — 조각마다 모델 한 번', () => {
     expect(digestSystem('역할', 0, 3)).toContain('역할');
   });
   it('빈 결과·상한에 닿은 결과면 멈추되 쓴 토큰은 남긴다, 정책 거절이면 부르지 않는다', async () => {
-    const empty = setup(i => (i === 1 ? '' : '글'));
+    // 둘째 조각은 다시 추려도(2026-12-13 — 한 번 더) 비어 있다
+    const empty = setup(i => (i === 1 || i === 3 ? '' : '글'));
     await expect(digestPieces(empty)).rejects.toThrow('자료 추리기(2/3)');
     // 셋씩 나란히 부르므로 이미 시작한 조각도 끝까지 기다려 쓴 토큰을 남긴다(2026-11-05)
-    expect(empty.complete).toHaveBeenCalledTimes(3); expect(empty.usage.input_tokens).toBe(300);
-    const capped = setup(); capped.complete.mockResolvedValueOnce({ text: '잘림', usage: { model: 'model', input_tokens: 10, output_tokens: APP_DIGEST_TOKENS } });
+    expect(empty.complete).toHaveBeenCalledTimes(4); expect(empty.usage.input_tokens).toBe(400);
+    const capped = setup();
+    capped.complete.mockImplementation(async (req: LlmRequest) => String(req.messages[0].content).includes('조각 둘')
+      ? { text: '잘림', usage: { model: 'model', input_tokens: 10, output_tokens: APP_DIGEST_TOKENS } }
+      : { text: '글', usage: { model: 'model', input_tokens: 10, output_tokens: 20 } });
     await expect(digestPieces(capped)).rejects.toThrow('상한');
     const refused = setup(); refused.guard.mockRejectedValueOnce(new Error('정지'));
     await expect(digestPieces(refused)).rejects.toThrow('정지'); expect(refused.complete).not.toHaveBeenCalled();
