@@ -17,7 +17,7 @@ export const RESERVATION_TTL_MS = 10 * 60 * 1000;
 /** 한 번 예약의 상한(원) — DB CHECK와 같다 */
 export const RESERVATION_MAX_KRW = 10_000_000;
 /** 중간 단계 한 번의 출력 상한 — 실행기(pipeline.ts APP_INTERMEDIATE_TOKENS)와 같다(그 모듈을 부르지 않으려고 값을 둔다 — 시험이 맞댄다) */
-export const RESERVATION_STEP_OUTPUT_TOKENS = 1400;
+export const RESERVATION_STEP_OUTPUT_TOKENS = 3200;
 /** 마지막 단계의 출력 상한 — 대화 실행기(assistant/types.ts MAX_OUTPUT_TOKENS)와 같다 */
 export const RESERVATION_FINAL_OUTPUT_TOKENS = 4096;
 

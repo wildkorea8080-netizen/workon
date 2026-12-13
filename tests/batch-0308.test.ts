@@ -46,7 +46,7 @@ describe('예약 금액 어림', () => {
     const one = estimateRunCostKrw({ modelId: 'claude-sonnet-4-6', calls: 1, baseChars: 1000 });
     expect(one).toBe(Math.ceil(estimateCostKrw({ input_tokens: 1000, output_tokens: 4096 }, 'claude-sonnet-4-6')));
     const three = estimateRunCostKrw({ modelId: 'claude-sonnet-4-6', calls: 3, baseChars: 1000 });
-    expect(three).toBe(Math.ceil(estimateCostKrw({ input_tokens: 3000 + 1400 + 2800, output_tokens: 1400 * 2 + 4096 }, 'claude-sonnet-4-6')));
+    expect(three).toBe(Math.ceil(estimateCostKrw({ input_tokens: 3000 + 3200 + 6400, output_tokens: 3200 * 2 + 4096 }, 'claude-sonnet-4-6')));
     // 비싼 모델·긴 첨부 추리기는 더
     expect(estimateRunCostKrw({ modelId: 'claude-opus-5', calls: 3, baseChars: 1000 })).toBeGreaterThan(three);
     expect(estimateRunCostKrw({ modelId: 'claude-sonnet-4-6', calls: 3, baseChars: 1000, digest: { pieces: 4, chars: 80_000 } })).toBeGreaterThan(three);

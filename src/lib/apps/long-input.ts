@@ -7,8 +7,8 @@
 import { APP_FILE_CONTEXT_CHARS } from './attachment-context';
 import type { LlmCompletion, LlmMessage, LlmRequest, LlmUsage } from '@/lib/llm/types';
 
-/** 조각 하나의 추린 글 상한 — 중간 단계와 같은 토큰 상한, 글자는 8,000자 */
-export const APP_DIGEST_TOKENS = 1400;
+/** 조각 하나의 추린 글 상한 — 중간 단계와 같은 토큰 상한(지시는 3,000자 — 2026-12-13에 1,400에서 올림), 글자는 8,000자 */
+export const APP_DIGEST_TOKENS = 3200;
 export const APP_DIGEST_MAX_CHARS = 8000;
 /** 동시에 추리는 조각 수 — 함수 시간 안에 끝내려고 나란히, 모델 요청 몰림을 피하려고 셋까지 */
 export const APP_DIGEST_CONCURRENCY = 3;
