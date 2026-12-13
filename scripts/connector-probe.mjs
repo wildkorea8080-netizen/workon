@@ -101,7 +101,14 @@ async function main() {
 
   // ── 나라장터 ──
   if (configured.has('g2b')) {
-    await step('나라장터 공고', 'g2b_search_bids', { keyword: '인공지능', days: 30, limit: 3 });
+    // 키워드 없이 최근 7일 — 늘 수천 건이 있다. '없습니다'면 조회가 조용히 깨진 것이다(2026-12-13 — 기간 7일 이상을 API가
+    // 거절하는데 '결과 없음'으로 보여 이 점검이 통과했다)
+    const bids = await step('나라장터 공고', 'g2b_search_bids', { days: 7, limit: 3 });
+    if (!bids.isError && bids.sources.length === 0) {
+      const last = results[results.length - 1];
+      last.ok = false; last.hard = false;
+      console.log('  → 최근 7일 공고가 0건 — 조회가 깨졌을 수 있습니다');
+    }
   }
 
   // ── DART ──

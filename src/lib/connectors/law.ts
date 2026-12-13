@@ -198,7 +198,8 @@ const tools: ToolDefinition[] = [
     description:
       'law_search로 얻은 id로 원문을 가져온다. ' +
       `본문 조회가 가능한 종류: ${DETAIL_KEYS.join(', ')}. ` +
-      "type='법령'일 때는 article로 특정 조문만 지정할 수 있다. " +
+      "type='법령'일 때는 article로 특정 조문만 지정할 수 있다(그 조문이 '별표 N'을 가리키면 별표 본문도 함께 온다). " +
+      "금액·기준표처럼 별표에 있는 내용은 appendix로 별표 번호를 지정해 가져온다. " +
       '판례 본문은 기관 자체 OC일 때만 열린다. 거부되면 검색 결과의 링크를 안내한다.',
     inputSchema: {
       type: 'object',
@@ -208,6 +209,10 @@ const tools: ToolDefinition[] = [
         article: {
           type: 'string',
           description: "조문 번호. 예: '15'. type='법령'에서만 쓰이고, 생략하면 전체를 가져온다.",
+        },
+        appendix: {
+          type: 'string',
+          description: "별표 번호. 예: '2', '2의3'. type='법령'에서만 쓰이고, 주면 그 별표 본문만 가져온다.",
         },
       },
       required: ['id'],
@@ -335,6 +340,44 @@ function renderArticle(article: ArticleRow): string {
 }
 
 /** 법령·자치법규는 조문 구조가 같다 */
+/** 별표 하나를 실을 때 상한 — 금액표는 대개 3,000자 안 */
+export const APPENDIX_MAX = 4000;
+
+interface LawAppendix { key: string; label: string; text: string }
+
+/** '2'·'2의3'·'별표 2의3' → '2-3'(가지 없으면 '2-0') */
+export function appendixKey(raw: string): string | null {
+  const m = raw.replace(/\s+/g, '').replace(/^별표/, '').match(/^(\d{1,4})(?:의(\d{1,3}))?$/);
+  return m ? `${Number(m[1])}-${Number(m[2] ?? 0)}` : null;
+}
+
+/** 법령 본문의 별표(서식 아닌 것) — 줄 끝 공백을 걷고 상한에서 자른다 */
+export function lawAppendices(law: any): LawAppendix[] {
+  return toArray<any>(law?.['별표']?.['별표단위'])
+    .filter((u) => u && String(u['별표구분'] ?? '별표') === '별표' && u['별표내용'])
+    .map((u) => {
+      const no = Number(u['별표번호']);
+      const branch = Number(u['별표가지번호'] ?? 0);
+      const label = `별표 ${no}${branch ? `의${branch}` : ''}`;
+      const raw = lawText(u['별표내용']).split('\n').map((l) => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      const text = raw.length > APPENDIX_MAX ? `${raw.slice(0, APPENDIX_MAX)}\n[별표가 길어 앞 ${APPENDIX_MAX}자만 실었습니다]` : raw;
+      return { key: `${no}-${branch}`, label, text: `[${label}] ${String(u['별표제목'] ?? '').trim()}\n${text}` };
+    })
+    .filter((a) => Number.isFinite(Number(a.key.split('-')[0])) && Number(a.key.split('-')[0]) > 0);
+}
+
+/** 조문 글이 가리키는 별표(나온 순서, 겹침 없이) — 다른 법령의 별표('「…」 별표 12')는 뺀다 */
+export function referencedAppendices(text: string, appendices: LawAppendix[]): LawAppendix[] {
+  const out: LawAppendix[] = [];
+  for (const m of text.matchAll(/(」\s*)?별표\s*(\d{1,4})(?:의(\d{1,3}))?/g)) {
+    if (m[1]) continue;
+    const key = `${Number(m[2])}-${Number(m[3] ?? 0)}`;
+    const hit = appendices.find((a) => a.key === key);
+    if (hit && !out.includes(hit)) out.push(hit);
+  }
+  return out;
+}
+
 function renderArticles(law: any, articleFilter: string | null, label: string) {
   let articles = toArray<ArticleRow>(law?.조문?.조문단위).filter((a) => a.조문내용);
 
@@ -401,11 +444,23 @@ async function getContent(input: Record<string, unknown>): Promise<ToolResult> {
 
     if (!law?.조문) return toolError(`${typeKey} 본문을 찾지 못했습니다. (id: ${id})`);
 
+    const head = `${name}${enforced ? ` (시행 ${enforced})` : ''}`;
+    const appendixFilter = input.appendix == null ? null : String(input.appendix).trim() || null;
+    if (appendixFilter) {
+      const key = appendixKey(appendixFilter);
+      const found = key ? lawAppendices(law).find((a) => a.key === key) : undefined;
+      if (!found) return toolError(`${name}에서 별표 ${appendixFilter}을(를) 찾지 못했습니다. 있는 별표: ${lawAppendices(law).map((a) => a.label).join(', ') || '없음'}`);
+      return { content: `${head}\n\n${found.text}`, sources: [{ ...source, title: name }] };
+    }
+
     const rendered = renderArticles(law, articleFilter, name);
     if ('error' in rendered) return toolError(rendered.error!);
 
+    // 조문 하나를 물었고 그 조문이 별표를 가리키면 별표 본문도 싣는다(2026-12-13 — 여비 일비처럼 금액이 별표에만 있어
+    // '별표 2에 따라'까지만 보고 답하지 못했다). 둘까지, 별표마다 APPENDIX_MAX자
+    const extras = articleFilter ? referencedAppendices(rendered.body ?? '', lawAppendices(law)).slice(0, 2) : [];
     return {
-      content: `${name}${enforced ? ` (시행 ${enforced})` : ''}\n\n${rendered.body}`,
+      content: [head, rendered.body, ...extras.map((a) => a.text)].join('\n\n'),
       sources: [{ ...source, title: name }],
     };
   }
