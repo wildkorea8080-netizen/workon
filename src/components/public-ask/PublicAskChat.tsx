@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { isImeComposing } from '@/lib/ime';
 import { PUBLIC_ASK_MESSAGES, PUBLIC_ASK_QUESTION_MAX, type PublicAskConfig, type PublicAskContact } from '@/lib/public-ask/spec';
 
-type Turn = { question: string; answer: string; state: 'streaming' | 'done' | 'error'; found?: boolean; sources?: string[]; unverified?: string[]; error?: string };
+type Turn = { question: string; answer: string; state: 'streaming' | 'done' | 'error'; found?: boolean; sources?: string[]; unverified?: string[]; weekdayNote?: string | null; error?: string };
 
 /**
  * 시민용 민원 상담 창의 화면(2026-11-27, 0136). 대화는 이 화면에만 있고 서버에 이어 두지 않는다 —
@@ -44,10 +44,10 @@ export default function PublicAskChat({ slug, config, embed, endpoint }: { slug:
         while ((cut = buf.indexOf('\n\n')) >= 0) {
           const line = buf.slice(0, cut).replace(/^data: /, '');
           buf = buf.slice(cut + 2);
-          let ev: { type?: string; text?: string; found?: boolean; sources?: string[]; unverified?: string[]; message?: string };
+          let ev: { type?: string; text?: string; found?: boolean; sources?: string[]; unverified?: string[]; weekdayNote?: string | null; message?: string };
           try { ev = JSON.parse(line); } catch { continue; }
           if (ev.type === 'delta' && ev.text) update((t) => ({ answer: t.answer + ev.text }));
-          else if (ev.type === 'done') update({ state: 'done', found: ev.found, sources: ev.sources ?? [], unverified: ev.unverified ?? [] });
+          else if (ev.type === 'done') update({ state: 'done', found: ev.found, sources: ev.sources ?? [], unverified: ev.unverified ?? [], weekdayNote: typeof ev.weekdayNote === 'string' ? ev.weekdayNote : null });
           else if (ev.type === 'error') update({ state: 'error', error: ev.message || PUBLIC_ASK_MESSAGES.unavailable });
         }
       }
@@ -105,6 +105,7 @@ export default function PublicAskChat({ slug, config, embed, endpoint }: { slug:
                   {t.state === 'done' && t.unverified && t.unverified.length > 0 && (
                     <p className="mt-1 text-[12px] text-amber-700">안내 자료에서 확인되지 않은 숫자가 있습니다: {t.unverified.join(' · ')} — 담당 부서에 확인해 주세요.</p>
                   )}
+                  {t.state === 'done' && t.weekdayNote && <p className="mt-1 text-[12px] text-amber-700">{t.weekdayNote}</p>}
                   {t.state === 'done' && t.found === false && <p className="mt-2 text-[12px] text-slate-500">{PUBLIC_ASK_MESSAGES.noSource}</p>}
                 </>
               )}

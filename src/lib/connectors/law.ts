@@ -469,7 +469,15 @@ async function getContent(input: Record<string, unknown>): Promise<ToolResult> {
       .join('\n\n');
 
     const content = [body, attachments].filter(Boolean).join('\n\n');
-    if (!content) return toolError(`${name}의 본문을 추출하지 못했습니다.`);
+    if (!content) {
+      // 본문 글 없이 첨부파일(한글·PDF)로만 주는 행정규칙이 있다 — '지방자치단체 입찰 및 계약집행기준' 등(2026-12-13).
+      // 지어내지 않고 원문 주소와 첨부파일 이름을 알려 사람이 원문에서 확인하게 한다
+      // 앱의 조회 실패 알림은 200자에서 자르므로 원문 주소를 앞에, 긴 내려받기 링크는 뺀다(원문 화면에서 받는다)
+      const fileNames = toArray<string>(svc['첨부파일']?.['첨부파일명']).map(String).filter(Boolean);
+      return toolError(fileNames.length
+        ? `${name}의 본문은 법제처가 첨부파일로만 제공해 읽지 못했습니다 — 원문에서 확인하세요: ${spec.publicUrl(id)} (첨부: ${fileNames.join(', ')})`
+        : `${name}의 본문을 추출하지 못했습니다. 원문에서 확인하세요: ${spec.publicUrl(id)}`);
+    }
 
     return { content: `${name}\n\n${content}`, sources: [{ ...source, title: name }] };
   }

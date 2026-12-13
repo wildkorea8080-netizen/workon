@@ -97,11 +97,11 @@ export function findWeekdayMismatches(text: string, nowMs: number = Date.now()):
 }
 
 /** 말풍선·앱 결과 아래 안내 */
-export function weekdayCheckNote(list: WeekdayMismatch[]): string {
+export function weekdayCheckNote(list: WeekdayMismatch[], tail = '직접 확인하세요'): string {
   const items = list.map((x) =>
     x.written.includes(String(x.year)) ? `${x.written}은 ${x.actual}요일` : `${x.written}은 ${x.year}년이면 ${x.actual}요일`
   );
-  return `날짜와 맞지 않는 요일: ${items.join(' · ')} — 직접 확인하세요`;
+  return `날짜와 맞지 않는 요일: ${items.join(' · ')} — ${tail}`;
 }
 
 /** 저장된 값(source_references.weekday_check)이나 done 페이로드를 다시 읽기 */

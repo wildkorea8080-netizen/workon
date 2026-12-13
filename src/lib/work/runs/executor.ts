@@ -33,6 +33,7 @@ import { callModel, buildFileStep, type StepFn } from './shared';
 import { opGenerateCurrentize, usesCurrentize } from './currentize-op';
 import { currentizeReviewItems } from '../workflows/currentize/review';
 import type { CurrentizeContent } from '../workflows/currentize/plan';
+import { stripInternalIds } from '../generation/strip-ids';
 
 /**
  * 실행 하나를 끝까지 처리한다 — 작업자(runs/worker.ts)가 lease를 잡은 실행만 넘긴다.
@@ -285,6 +286,8 @@ async function composeStep(ctx: WorkContext, run: WorkRunRow, task: WorkTaskRow,
       if (names.length) output.value += `\n\n[참고 자료]\n${names.map((name) => `- ${name}`).join('\n')}`;
     }
   }
+  // 칸 글에 새어 든 내부 원자료 id(UUID)를 걷어낸다 — FAQ처럼 칸 글이 형식상 id를 품는 업무는 위에서 이미 이름으로 바꿨다
+  for (const v of Object.values(res.values)) v.value = stripInternalIds(v.value);
   return { values: res.values, missing: res.missing, mode: res.mode, model: res.usage?.model ?? null };
 }
 

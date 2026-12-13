@@ -1,6 +1,7 @@
 import { withAppInstruction, type WorkModelOptions } from '../app-binding';
 // src/lib/work/generation/compose.ts
 import { complete, type LlmUsage } from '@/lib/llm';
+import { todayAddendum } from '@/lib/today-prompt';
 import type { DocumentField } from '../types';
 import { WorkError } from '../types';
 import { parseSpent } from './spent';
@@ -60,7 +61,7 @@ const SYSTEM = `당신은 공공기관 문서의 각 칸에 들어갈 글을 쓰
 - 칸 이름이 '제목'·'수신'처럼 한 줄 칸이면 한 줄로 씁니다.
 - '이미 채운 칸'의 내용(수신처·붙임 목록 등)은 다른 칸에 되풀이하지 마세요. 특히 붙임 목록과 '끝.' 표시는 본문에 쓰지 않습니다.
 - 공개 여부·문서번호·결재·시행 일자처럼 행정 판단이 필요한 값은 직원이 정하지 않았으면 쓰지 마세요.
-- 근거로 쓴 원자료가 있으면 evidence에 그 원자료 id를 적습니다(실제로 쓴 것만).
+- 근거로 쓴 원자료가 있으면 evidence에 그 원자료 id를 적습니다(실제로 쓴 것만). 원자료 id는 evidence에만 쓰고 칸 글에는 쓰지 마세요 — 칸 글은 문서에 그대로 들어갑니다. 원자료를 글에서 가리킬 때는 이름으로 씁니다(업무 검토 규칙이 칸 글의 형식에 원자료 id를 적으라고 정한 경우만 그 형식을 따릅니다).
 - 출력은 JSON 하나만: {"fields": {"칸id": {"value": "글", "evidence": ["원자료id"]}}, "missing": [{"fieldId": "칸id", "reason": "필요한 정보"}]}`;
 
 function buildUserMessage(i: ComposeInput): string {
@@ -131,7 +132,7 @@ export const llmGenerator: FieldGenerator = {
   async compose(input, { model, appInstruction }) {
     let res;
     try {
-      res = await complete({ model, system: withAppInstruction(SYSTEM, appInstruction), messages: [{ role: 'user', content: buildUserMessage(input) }], maxTokens: MAX_TOKENS });
+      res = await complete({ model, system: withAppInstruction(`${SYSTEM}\n\n${todayAddendum()}`, appInstruction), messages: [{ role: 'user', content: buildUserMessage(input) }], maxTokens: MAX_TOKENS });
     } catch (e) {
       throw new WorkError('LLM_UNAVAILABLE', 'AI 연결이 잠시 원활하지 않습니다. 잠시 뒤 다시 시도해 주세요.', 503, {
         cause: e instanceof Error ? e.name : 'unknown',

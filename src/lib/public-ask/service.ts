@@ -8,6 +8,7 @@ import type { LlmRequest, LlmStreamEvent, LlmUsage } from '@/lib/llm/types';
 import type { RetrievedChunk } from '@/lib/db';
 import { buildSystemPrompt } from '@/lib/assistant/prompt';
 import { todayAddendum } from '@/lib/today-prompt';
+import { findWeekdayMismatches, weekdayCheckNote } from '@/lib/weekday-check';
 import { checkNumbers, numbersIn } from '@/lib/assistant/number-check';
 import { sourceLocationLabel, sourceTitleLabel } from '@/components/chat/source-label';
 import { kstDay, kstDayStart } from '@/lib/kst-time';
@@ -48,7 +49,7 @@ export interface PublicAskDeps {
 export type PublicAskRejection = { ok: false; status: number; code: string; message: string };
 export type PublicAskEvent =
   | { type: 'delta'; text: string }
-  | { type: 'done'; found: boolean; sources: string[]; unverified: string[]; contacts: PublicAskContact[] }
+  | { type: 'done'; found: boolean; sources: string[]; unverified: string[]; weekdayNote: string | null; contacts: PublicAskContact[] }
   | { type: 'error'; message: string };
 
 export const ipHashOf = (ip: string | null): string => createHash('sha256').update(`public_ask:${ip ?? 'unknown'}`).digest('hex');
@@ -168,11 +169,14 @@ async function* answer(
   })));
   // 본 숫자 = 시스템 프롬프트(근거 묶음)·질문의 숫자 — 직원 대화의 숫자 확인과 같은 대조
   const unverified = found ? checkNumbers(text, [...numbersIn(system), ...numbersIn(question)]) : [];
+  // 날짜와 요일이 어긋난 답(달력을 실어도 모델이 요일을 틀린다 — 직원 대화와 같은 맞대기, 답은 고치지 않음)
+  const wrongDays = findWeekdayMismatches(text, deps.now());
+  const weekdayNote = wrongDays.length ? weekdayCheckNote(wrongDays, '담당 부서에 확인해 주세요') : null;
   const result: PublicAskResult = found ? 'answered' : 'no_source';
   if (usage) await deps.logUsage(agent.department_id, agent.id, usage);
   await finish({
     result, question: question.slice(0, PUBLIC_ASK_STORED_QUESTION_MAX), answer: text.slice(0, PUBLIC_ASK_STORED_ANSWER_MAX),
     sources, model: usage?.model ?? model, input_tokens: usage?.input_tokens ?? 0, output_tokens: usage?.output_tokens ?? 0,
   });
-  yield { type: 'done', found, sources, unverified, contacts };
+  yield { type: 'done', found, sources, unverified, weekdayNote, contacts };
 }

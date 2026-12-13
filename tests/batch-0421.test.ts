@@ -41,3 +41,19 @@ describe('법령 본문의 목', () => {
     expect(text.indexOf('나. 추정가격')).toBeLessThan(text.indexOf('6. 다른'));
   });
 });
+
+describe('첨부파일로만 오는 행정규칙', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it('본문 글이 없으면 원문 주소와 첨부파일 이름을 알린다(지어내지 않음)', async () => {
+    const admSearch = { AdmRulSearch: { totalCnt: 1, admrul: [{ 행정규칙명: '지방자치단체 입찰 및 계약집행기준', 행정규칙일련번호: '2100000' }] } };
+    const admDetail = { AdmRulService: { 행정규칙기본정보: { 행정규칙명: '지방자치단체 입찰 및 계약집행기준' }, 조문내용: '', 부칙: '',
+      첨부파일: { 첨부파일링크: ['http://law.go.kr/flDownload.do?flSeq=1', 'http://law.go.kr/flDownload.do?flSeq=2'], 첨부파일명: ['[개정전문] 기준.hwpx', '[개정전문] 기준.pdf'] } } };
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => new Response(JSON.stringify(url.includes('lawSearch.do') ? admSearch : admDetail), { status: 200 })));
+    const result = await executeAppLookup('admrul_article', { query: '지방자치단체 입찰 및 계약집행기준' });
+    expect(result.isError).toBe(true);
+    expect(result.content).toContain('첨부파일로만 제공');
+    expect(result.content).toContain('(첨부: [개정전문] 기준.hwpx, [개정전문] 기준.pdf)');
+    // 앱은 실패 글을 200자에서 자른다 — 원문 주소가 그 안에
+    expect(result.content.slice(0, 200)).toMatch(/law\.go\.kr\/.*2100000/);
+  });
+});
