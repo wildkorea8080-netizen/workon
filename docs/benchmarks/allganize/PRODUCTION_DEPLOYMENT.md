@@ -3,6 +3,15 @@
 
 
 
+## 2026-12-13(오전): /my 화면은 로그인으로 — 마이그레이션 없음
+
+- 계기: 운영 브라우저로 로그인 없이 '내 정보'를 열어 찾음 — `/my/profile`·`/my/stats`·`/my/password`는 업무 틀 밖이라 화면이 로그인으로 보내지 않았고 미들웨어도 `/admin`·`/user`만 막아, '불러오지 못했습니다. 새로 고쳐 주세요'만 보였다(데이터는 API가 401로 막고 있었다).
+- 코드: `7081e6e`·`be663c2`(fix·docs) — 미들웨어가 `/user`와 같게 `/my`도 `/login?error=unauthenticated`로 보낸다. `tests/batch-0418.test.ts`(실제 미들웨어).
+- 배포 전: 적용할 마이그레이션 없음(0142), `db:drift` 어긋남 없음, tsc 0, 전체 시험 555파일 5,866개 통과(시험 DB 없이).
+- Preview `dpl_9aHF3xbFTEsb2fZ3DM1Y1Uy5VnRf` Ready → `main` fast-forward(앞 배포 기록 커밋 `5c70498` 함께) → 운영 `dpl_9PrwVWcTHMpwfHRJ3SNRwVxUaKuh` Ready.
+- 배포 뒤(로그인 없이): `/my`·`/my/profile`·`/my/stats`·`/my/password` 307 → `/login?error=unauthenticated`(브라우저로 '다시 로그인해주세요' 확인), `/mypage` 404 그대로, `/login`·`/chat`·`/ask/x`·점검 상태 200, `/api/agents`·`/api/my/profile` 401, heartbeat 정상·pg_net 200×36·최대 마이그레이션 0142. critical 1건은 한 시간마다 남는 메일 보내기 실패(Resend 403 — 보내는 도메인 미인증, 사용자 몫).
+- 확인 못 한 것: 로그인한 상태로 세 화면이 그대로 열리는지는 운영에서 보지 않음(로그인한 요청은 이 조건을 지나간다 — 시험과 코드로만 확인).
+
 ## 2026-12-12(저녁): 직위·연락처 자동 채우기 — 마이그레이션 없음
 
 - 계기: 0142의 작성자 정보로 서명이 다 채워지려면 직원이 '내 정보'에 직위·연락처를 적어야 했다. 같이 찾은 것 — CSV 일괄 등록의 '직책'은 옛 칸 `users.position`에만 들어가 0142가 읽지 않았다(이미 CSV로 등록한 직원의 직책이 AI에 가지 않음).
