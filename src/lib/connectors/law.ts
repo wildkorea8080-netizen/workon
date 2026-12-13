@@ -286,7 +286,8 @@ async function search(input: Record<string, unknown>): Promise<ToolResult> {
 
 // ── 본문 ─────────────────────────────────────────────────────
 
-interface ClauseRow { 호번호?: string; 호내용?: string | string[] }
+interface ItemRow { 목번호?: string; 목내용?: string | string[] | string[][] }
+interface ClauseRow { 호번호?: string; 호내용?: string | string[]; 목?: ItemRow | ItemRow[] }
 interface ParagraphRow { 항번호?: string; 항내용?: string | string[]; 호?: ClauseRow | ClauseRow[] }
 interface ArticleRow {
   조문번호?: string;
@@ -302,18 +303,31 @@ interface ArticleRow {
  * 조문 한 건을 텍스트로 만든다.
  *
  * 주의: 조문내용에는 "제15조(개인정보의 수집·이용)" 같은 제목 줄만 들어 있고
- * 실제 규정 내용은 항 → 호 계층에 있다. 조문내용만 읽으면 제목만 나온다.
+ * 실제 규정 내용은 항 → 호 → 목 계층에 있다. 조문내용만 읽으면 제목만 나온다.
+ * 목(가·나·다…)을 빼면 '다음 각 목의 어느 하나에 해당하는 계약'까지만 남아 금액 기준 같은 실제 내용이 사라진다
+ * (2026-12-13 — 지방계약법 시행령 제25조 제1항 제5호의 소액 수의계약 금액이 앱에 가지 않았다).
  */
+/** 항·호·목 내용 — 글 하나, 줄 배열, 겹 배열(여러 줄 목이 [[…]]로 온다)을 모두 줄로 잇는다 */
+function lawText(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map(lawText).filter(Boolean).join('\n');
+  return '';
+}
+
 function renderArticle(article: ArticleRow): string {
   const parts = [toArray(article.조문내용).join('\n').trim()];
 
   for (const paragraph of toArray(article.항)) {
-    const body = toArray(paragraph.항내용).join('\n').trim();
+    const body = lawText(paragraph.항내용).trim();
     if (body) parts.push(body);
 
     for (const clause of toArray(paragraph.호)) {
-      const clauseBody = toArray(clause.호내용).join('\n').trim();
+      const clauseBody = lawText(clause.호내용).trim();
       if (clauseBody) parts.push(`  ${clauseBody}`);
+      for (const item of toArray(clause.목)) {
+        const itemBody = lawText(item.목내용).trim();
+        if (itemBody) parts.push(`    ${itemBody}`);
+      }
     }
   }
 
