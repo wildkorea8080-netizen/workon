@@ -344,7 +344,9 @@ export async function middleware(req: NextRequest) {
   }
 
   // ── 일반 인증 경로 ────────────────────────────────────────
-  if (pathname.startsWith('/user')) {
+  // /my(내 정보·내 사용현황·비밀번호 바꾸기)는 업무 틀(WorkShell) 밖이라 화면이 로그인으로 보내지 않았다 — 로그인 없이(또는 세션이
+  // 끝난 뒤 즐겨찾기로) 열면 '불러오지 못했습니다. 새로 고쳐 주세요'만 보였다(2026-12-12)
+  if (/^\/(user|my)(\/|$)/.test(pathname)) {
     const token = await getToken({ req, secret: NEXTAUTH_SECRET });
     if (!token?.sub) {
       const url = req.nextUrl.clone();
