@@ -93,6 +93,16 @@ OIDC Back-Channel Logout 규칙대로 `sid`가 온 로그아웃은 **그 세션 
 - 마이그레이션 **0121**: `users.sso_ended_sessions text[]`(기본 빈 목록, 20개 CHECK)·`users.sso_sid_logout_at`·함수 `sso_end_session(uuid, text, timestamptz)`(실행 권한 service_role만). 추가만, 여러 번 적용해도 안전, **코드 배포 전에 반드시 적용** — 새 미들웨어가 모든 직원 요청에서 두 칸을 select 해, 없으면 계정 상태를 못 읽어 열림으로 돈다. 시험: `tests/batch-0307.test.ts`.
 - **실제 계정 서비스로는 해 보지 않았다.**
 
+## NAVER WORKS (2026-12-14, 마이그레이션 없음)
+
+첫 도입 기관(한국식품산업협회)의 그룹웨어(유와이즈원 wiseOne)가 NAVER WORKS와 연동되어 있어, 그룹웨어 개발 없이 NAVER WORKS 계정으로 들어오는 길.
+
+- NAVER WORKS는 표준 OIDC(인가 코드, RS256, 토큰 주소는 `client_secret_post`)지만 발견 문서가 **테넌트 경로**(`https://auth.worksmobile.com/{tenantId}/.well-known/openid-configuration` — 뿌리는 404)에 있고 그 안의 issuer·id_token의 `iss`는 테넌트 없는 `https://auth.worksmobile.com`이다. 예전 발견은 문서 issuer = 설정 주소만 받아 연결되지 않았다.
+- 이제 문서 issuer가 설정 주소와 같거나 **같은 https 출처의 바로 위 경로**면 받고(`acceptedTokenIssuer`), id_token의 `iss`는 그 값과 맞댄다(`Discovery.token_issuer`). 여러 테넌트가 같은 `iss`라 다른 테넌트의 토큰은 `aud`(= 이 기관 앱의 클라이언트 ID)와 허용 이메일 도메인이 막는다.
+- 설정: 발급자 주소 `https://auth.worksmobile.com/{테넌트 ID}`, NAVER WORKS Developer Console에서 앱을 만들어 클라이언트 ID·비밀값, Redirect URL = `{서비스 주소}/api/sso/callback`, 범위 openid·email·profile.
+- **함께 로그아웃은 켤 수 없다** — NAVER WORKS 로그아웃 주소는 `id_token_hint`를 꼭 받는데 우리는 id_token을 저장하지 않는다(저장 400). back-channel 로그아웃은 NAVER WORKS 문서에 없다.
+- 실제 NAVER WORKS 발견 문서를 우리 `discover()`로 읽어 확인(2026-12-14). PKCE(`code_challenge`)는 문서에 없다 — 무시될 것으로 보이나 실제 계정으로 로그인해 보지는 않았다. 그룹 이름 도메인은 `email`이 이메일 꼴이 아닐 수 있다(기관의 이메일 도메인을 확인). `tests/batch-0432.test.ts`
+
 ## 지키는 것
 
 - 클라이언트 비밀값은 AES(crypto.ts)로만 저장, 화면에는 '저장돼 있음'만. 비우고 저장하면 그대로 둔다. 운영에서 암호화 키가 없으면 503.
