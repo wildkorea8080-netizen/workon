@@ -11,6 +11,21 @@ export const SUMMARY_OUTPUT_KEY = 'summary';
 export const SUMMARY_TITLE_SUFFIX = ' (1쪽 요약)';
 export const SUMMARY_LINE_CHARS = 110;
 export const SUMMARY_TOTAL_CHARS = 1400;
+/**
+ * 한 쪽에 드는지는 글자 수만으로 모른다 — 110자 줄은 표준 보고서 양식(한글)에서 2~3줄로 접힌다.
+ * 2026-12-14 한글에서 열어 보니 칸 다섯·칸마다 두 줄(1,100자)이 2쪽으로 넘쳤다(1쪽에 본문 약 28줄).
+ * 그래서 줄마다 접히는 줄 수를 어림해(한 줄 약 44자) 본문 24줄 안에 들게 고른다.
+ */
+export const SUMMARY_LINE_WIDTH = 44;
+export const SUMMARY_PAGE_LINES = 24;
+
+/** 요약 칸 글이 양식에서 차지할 줄 수 어림(칸 머리 줄 빼고) */
+export function summaryRenderedLines(text: string): number {
+  return text
+    .split('\n')
+    .filter((l) => l.trim().length > 0)
+    .reduce((n, l) => n + Math.max(1, Math.ceil([...l].length / SUMMARY_LINE_WIDTH)), 0);
+}
 
 const META_LABELS = ['제목', '작성일', '작성부서'] as const;
 const BODY_LABELS = ['개요', '추진 경과', '주요 내용', '향후 계획', '건의 사항'] as const;
@@ -53,11 +68,12 @@ export function summaryValues(fields: readonly { label: string; value: string }[
     const rest = fields.filter((f) => !(META_LABELS as readonly string[]).includes(f.label) && (f.value ?? '').trim());
     if (rest.length > 0) sections.push(['주요 내용', rest.map((f) => f.value).join('\n')]);
   }
-  // 한 쪽에 들게 — 칸마다 줄 수를 4 → 3 → 2로 줄여 전체 글자 수 안에
-  for (const max of [4, 3, 2]) {
+  // 한 쪽에 들게 — 칸마다 줄 수를 4 → 3 → 2 → 1로 줄여 전체 글자 수·어림한 줄 수 안에
+  for (const max of [4, 3, 2, 1]) {
     const picked = sections.map(([l, text]) => [l, headlineLines(text, max).join('\n')] as const);
     const total = picked.reduce((n, [, t]) => n + [...t].length, 0);
-    if (total <= SUMMARY_TOTAL_CHARS || max === 2) {
+    const lines = picked.reduce((n, [, t]) => n + summaryRenderedLines(t), 0);
+    if ((total <= SUMMARY_TOTAL_CHARS && lines <= SUMMARY_PAGE_LINES) || max === 1) {
       for (const [l, t] of picked) out[l] = t;
       break;
     }

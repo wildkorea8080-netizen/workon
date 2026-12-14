@@ -32,6 +32,8 @@ export function mailErrorText(message: string): string {
   return message.replace(/[^\s@<>"',;:]+@[^\s@<>"',;:]+/g, '(주소)').slice(0, 200);
 }
 export const MAIL_FAILURE_LOG_INTERVAL_MS = 10 * 60 * 1000;
+/** 메일 설정 실패의 운영 기록 문구(critical) — critical 알림 메일은 이 기록으로는 보내지 않는다(critical-alert.ts) */
+export const MAIL_CONFIG_FAILURE_MESSAGE = '메일을 보내지 못했습니다(메일 서비스 설정 — 보내는 주소·키 확인)';
 const lastMailFailureLog = new Map<string, number>();
 
 /**
@@ -49,7 +51,7 @@ async function reportMailFailure(status: number | null, error: string): Promise<
   await logSystem({
     level: config ? 'critical' : 'error',
     category: 'api',
-    message: config ? '메일을 보내지 못했습니다(메일 서비스 설정 — 보내는 주소·키 확인)' : '메일을 보내지 못했습니다',
+    message: config ? MAIL_CONFIG_FAILURE_MESSAGE : '메일을 보내지 못했습니다',
     details: { status, error: mailErrorText(error) },
   });
 }

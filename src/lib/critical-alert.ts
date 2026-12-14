@@ -1,7 +1,7 @@
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { logSystem } from '@/lib/logger';
 import { APP_URL } from '@/lib/config';
-import { criticalLogAlertMail, sendCriticalLogAlertEmail } from '@/lib/mailer';
+import { MAIL_CONFIG_FAILURE_MESSAGE, criticalLogAlertMail, sendCriticalLogAlertEmail } from '@/lib/mailer';
 import { CRITICAL_LOGS_LINK, CRITICAL_WINDOW_MS, criticalSummary } from '@/lib/super-log-links';
 
 /**
@@ -12,6 +12,10 @@ import { CRITICAL_LOGS_LINK, CRITICAL_WINDOW_MS, criticalSummary } from '@/lib/s
  * 메일을 보낸다 — **한 시간에 한 번까지**. 어디까지 알렸는지는 `system_settings`의 `critical_log_alert`(값 = 알린 마지막 기록의 시각)에 두고,
  * 겹친 실행기는 그 값을 조건부로 바꾼 한쪽만 보낸다. 메일에는 수·문구·시각만(사람·상세 없음). 실패는 warning으로만 남긴다(critical로 남기면
  * 그 기록이 또 알림을 부른다). 던지지 않는다.
+ *
+ * (2026-12-14) **메일 설정 실패 기록(`MAIL_CONFIG_FAILURE_MESSAGE`)으로는 보내지 않는다** — 메일 쪽이 그 실패를 critical로 남겨(mailer.ts),
+ * 보내는 도메인이 인증되지 않은 동안 알림 메일이 실패 → 그 실패 기록이 한 시간 뒤 또 알림 → 또 실패로 **한 시간마다 스스로 돌았다**
+ * (운영 critical 기록이 매시 한 건씩 쌓이고 그때마다 Resend를 불렀다). 설정이 깨진 동안은 메일이 갈 수 없고, 대시보드 띠는 그대로 보인다
  */
 
 export const CRITICAL_ALERT_KEY = 'critical_log_alert';
@@ -69,7 +73,7 @@ export function criticalAlertDeps(): CriticalAlertDeps {
     },
     async criticalSince(sinceIso) {
       const { data, count, error } = await supabaseAdmin.from('system_logs').select('message, created_at', { count: 'exact' })
-        .eq('level', 'critical').gt('created_at', sinceIso).order('created_at', { ascending: false }).limit(500);
+        .eq('level', 'critical').neq('message', MAIL_CONFIG_FAILURE_MESSAGE).gt('created_at', sinceIso).order('created_at', { ascending: false }).limit(500);
       if (error) throw new Error(error.message);
       const rows = (data ?? []) as Array<{ message: string | null; created_at: string }>;
       return { count: count ?? rows.length, messages: rows, latestAt: rows[0]?.created_at ?? null };

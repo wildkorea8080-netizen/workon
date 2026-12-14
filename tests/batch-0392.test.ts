@@ -18,7 +18,7 @@ import * as svc from '@/lib/work/services';
 import { runWorker } from '@/lib/work/runs/worker';
 import { createSourceUpload, confirmSource } from '@/lib/work/sources';
 import { getWorkflowImpl, outputKeysOf, requiredOutputKeysOf } from '@/lib/work/workflows';
-import { headlineLines, summaryValues, SUMMARY_TOTAL_CHARS } from '@/lib/work/workflows/report-summary';
+import { headlineLines, summaryValues, summaryRenderedLines, SUMMARY_TOTAL_CHARS, SUMMARY_PAGE_LINES } from '@/lib/work/workflows/report-summary';
 
 describe('요약 고르기(순수)', () => {
   it('상위 표시 줄만, 없으면 하위 글머리가 아닌 줄, 그것도 없으면 앞 줄', () => {
@@ -40,6 +40,16 @@ describe('요약 고르기(순수)', () => {
     expect([...all].length).toBeLessThanOrEqual(SUMMARY_TOTAL_CHARS);
     for (const n of all.match(/[\d,]+천원/g) ?? []) expect(body).toContain(n);
     expect(all).not.toContain('○ 세부');
+  });
+
+  it('칸 다섯이 모두 길면 칸마다 한 줄로 — 한글에서 접히는 줄까지 어림해 한 쪽 안(2026-12-14 한글로 열어 보니 2쪽으로 넘쳤다)', () => {
+    const long = (head: string) => Array.from({ length: 6 }, (_, i) => `□ ${head} ${i + 1}: ${'사업 추진 현황과 성과를 점검하고 개선 과제를 정리한다. '.repeat(3)}\n ○ 세부`).join('\n');
+    const labels = ['개요', '추진 경과', '주요 내용', '향후 계획', '건의 사항'];
+    const v = summaryValues([{ label: '제목', value: '2027년 사업계획' }, ...labels.map((label) => ({ label, value: long(label) }))]);
+    const lines = labels.reduce((n, l) => n + summaryRenderedLines(v[l]), 0);
+    expect(lines).toBeLessThanOrEqual(SUMMARY_PAGE_LINES);
+    for (const l of labels) expect(v[l].split('\n')).toHaveLength(1);
+    expect(summaryRenderedLines('□ 짧음\n\n' + '가'.repeat(100))).toBe(1 + 3);
   });
 
   it('기관 양식처럼 칸 이름이 다르면 본문 칸을 모아 주요 내용으로', () => {
