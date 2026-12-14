@@ -244,7 +244,13 @@ export type SsoUserRow = {
 };
 export type SsoTokenAuth = 'client_secret_post' | 'client_secret_basic';
 export type Discovery = {
-  issuer: string; authorization_endpoint: string; token_endpoint: string; jwks_uri: string; /** 로그아웃 주소(선택 — 0111) */ end_session_endpoint: string | null;
+  issuer: string;
+  /**
+   * id_token의 iss로 와야 하는 값(2026-12-14) — 대개 설정한 발급자 주소와 같다. 발견 문서가 테넌트 경로에 있고 그 안의 issuer가
+   * 바로 위 경로인 계정 서비스(NAVER WORKS: 문서 `https://auth.worksmobile.com/{tenantId}/.well-known/…`, issuer `https://auth.worksmobile.com`)는 그 위 경로
+   */
+  token_issuer: string;
+  authorization_endpoint: string; token_endpoint: string; jwks_uri: string; /** 로그아웃 주소(선택 — 0111) */ end_session_endpoint: string | null;
   /** 토큰 주소에 클라이언트 비밀값을 싣는 방식(2026-11-26) — 발견 문서가 알려 준 것 중 우리가 하는 것, 하나도 없으면 null */
   token_auth: SsoTokenAuth | null;
   /** 발견 문서가 알려 준 id_token 서명 알고리즘이 우리가 받는 것과 겹치는가(안 알려 주면 참) */
@@ -315,11 +321,29 @@ async function fetchJson(io: SsoIo, url: string, init: RequestInit = {}): Promis
   }
 }
 
-/** 발견 문서 — issuer가 설정과 같아야 하고 주소 셋은 https */
+/** NAVER WORKS 인증 서버(2026-12-14) — 함께 로그아웃을 막는 데만 쓴다 */
+export const NAVER_WORKS_AUTH_HOST = 'auth.worksmobile.com';
+export const NAVER_WORKS_SINGLE_LOGOUT_MESSAGE =
+  'NAVER WORKS는 함께 로그아웃에 로그인 토큰(id_token_hint)을 꼭 요구하는데 WORKON은 그 토큰을 저장하지 않아 함께 로그아웃을 켤 수 없습니다. 끈 채로 저장해 주세요.';
+
+/**
+ * 발견 문서 안의 issuer가 설정한 발급자 주소로 받을 만한가 — 같거나, 설정한 주소가 그 **바로 아래 경로**(같은 https 출처의 테넌트 경로 —
+ * NAVER WORKS)일 때만. 다른 출처·옆 경로·아래 경로는 아니다. 받을 만하면 id_token이 실어 올 iss, 아니면 null
+ */
+export function acceptedTokenIssuer(configured: string, docIssuer: unknown): string | null {
+  if (typeof docIssuer !== 'string') return null;
+  const doc = normalizeIssuer(docIssuer);
+  if (!doc) return null;
+  if (doc === configured) return doc;
+  return configured.startsWith(`${doc}/`) && new URL(doc).origin === new URL(configured).origin ? doc : null;
+}
+
+/** 발견 문서 — issuer가 설정과 같거나 그 바로 위 경로여야 하고(acceptedTokenIssuer) 주소 셋은 https */
 export async function discover(issuer: string, io: SsoIo): Promise<Discovery> {
   const doc = await fetchJson(io, `${issuer}/.well-known/openid-configuration`);
   const out = { issuer: doc.issuer, authorization_endpoint: doc.authorization_endpoint, token_endpoint: doc.token_endpoint, jwks_uri: doc.jwks_uri };
-  if (typeof out.issuer !== 'string' || normalizeIssuer(out.issuer) !== issuer) throw new SsoError('sso_unavailable', 'issuer_mismatch');
+  const tokenIssuer = acceptedTokenIssuer(issuer, out.issuer);
+  if (!tokenIssuer) throw new SsoError('sso_unavailable', 'issuer_mismatch');
   for (const k of ['authorization_endpoint', 'token_endpoint', 'jwks_uri'] as const) {
     const v = out[k];
     if (typeof v !== 'string' || !v.startsWith('https://')) throw new SsoError('sso_unavailable', `bad_${k}`);
@@ -329,7 +353,7 @@ export async function discover(issuer: string, io: SsoIo): Promise<Discovery> {
   const algs = doc.id_token_signing_alg_values_supported;
   const algSupported = !Array.isArray(algs) || algs.some((a) => isSsoJwtAlg(a));
   return {
-    issuer, authorization_endpoint: out.authorization_endpoint as string, token_endpoint: out.token_endpoint as string, jwks_uri: out.jwks_uri as string, end_session_endpoint: endSession,
+    issuer, token_issuer: tokenIssuer, authorization_endpoint: out.authorization_endpoint as string, token_endpoint: out.token_endpoint as string, jwks_uri: out.jwks_uri as string, end_session_endpoint: endSession,
     token_auth: pickTokenAuth(doc.token_endpoint_auth_methods_supported), alg_supported: algSupported,
   };
 }
@@ -414,7 +438,8 @@ export async function finishSso(
     if (typeof tokens.id_token !== 'string') throw new SsoError('sso_unavailable', 'no_id_token');
     const jwks = await fetchJson(io, disc.jwks_uri);
     const keys = Array.isArray(jwks.keys) ? (jwks.keys as JsonWebKey[]) : [];
-    const checked = verifyIdToken(tokens.id_token, { issuer, clientId: config.client_id, nonce: st.nonce, keys, nowMs: io.now() });
+    // iss는 발견 문서가 알린 값과(테넌트 경로 계정 서비스는 그 위 경로 — 여러 테넌트가 같은 iss라 aud = 이 기관 앱의 클라이언트 ID가 가른다)
+    const checked = verifyIdToken(tokens.id_token, { issuer: disc.token_issuer, clientId: config.client_id, nonce: st.nonce, keys, nowMs: io.now() });
     if (!checked.ok) throw new SsoError('sso_unavailable', `id_token_${checked.reason}`);
 
     const picked = ssoEmail(checked.claims, config.email_domains ?? []);
@@ -562,6 +587,10 @@ export async function saveSsoConfig(
       }
       if (!disc.alg_supported) {
         return { ok: false, status: 400, message: '이 계정 서비스의 id_token 서명 알고리즘(RS·PS·ES 256/384/512 밖)을 받지 못해 연결할 수 없습니다.' };
+      }
+      // (2026-12-14) NAVER WORKS의 로그아웃 주소는 id_token_hint를 꼭 받는데 우리는 id_token을 저장하지 않는다 — 켜면 로그아웃이 오류 화면에서 멈춘다
+      if (input.singleLogout && new URL(disc.authorization_endpoint).hostname === NAVER_WORKS_AUTH_HOST) {
+        return { ok: false, status: 400, message: NAVER_WORKS_SINGLE_LOGOUT_MESSAGE };
       }
       // (0111) 함께 로그아웃은 계정 서비스가 로그아웃 주소를 알려 줄 때만
       if (input.singleLogout && !disc.end_session_endpoint) {

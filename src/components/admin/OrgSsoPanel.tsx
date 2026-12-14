@@ -89,6 +89,7 @@ export default function OrgSsoPanel() {
       <div className="mt-4 grid gap-3 md:grid-cols-2">
         <label className="text-sm text-slate-700">발급자(issuer) 주소
           <input value={issuer} onChange={(e) => setIssuer(e.target.value)} disabled={disabled} placeholder="https://login.microsoftonline.com/{테넌트 ID}/v2.0" className={field} />
+          <span className="mt-1 block text-xs text-slate-500">NAVER WORKS는 https://auth.worksmobile.com/{'{'}테넌트 ID{'}'} — Developer Console에 앱을 만들고 Redirect URL에 이 서비스의 /api/sso/callback을 넣습니다(함께 로그아웃은 켤 수 없음)</span>
         </label>
         <label className="text-sm text-slate-700">클라이언트 ID
           <input value={clientId} onChange={(e) => setClientId(e.target.value)} disabled={disabled} className={field} />
