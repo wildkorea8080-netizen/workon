@@ -7,6 +7,9 @@ import { checkTokenLimit, limitMessage } from '@/lib/usage-limit';
 import { resolveModelForDepartment } from '@/lib/model-policy';
 import { buildUsageDetails, writeUsageLog } from '@/lib/assistant/persist';
 
+
+/** 다듬은 글이 출력 상한에 닿아 잘렸을 때 */
+const ENHANCE_CUT_MESSAGE = '다듬은 글이 길어 끝이 잘렸습니다. 초안을 조금 줄여 다시 다듬어 주세요.';
 export async function POST(request: NextRequest) {
   try {
     const session = await getServerAuthSession();
@@ -79,6 +82,14 @@ export async function POST(request: NextRequest) {
       resourceId: null,
       details: buildUsageDetails(result.usage, { type }),
     });
+
+    // 출력 상한에 닿아 잘린 글은 돌려주지 않는다(2026-12-14) — 그대로 받으면 끝이 잘린 지시문이 비서에 저장된다
+    if (result.stopReason === 'max_tokens') {
+      return NextResponse.json(
+        { ok: false, error: { message: ENHANCE_CUT_MESSAGE } },
+        { status: 422 }
+      );
+    }
 
     return NextResponse.json({ ok: true, data: { enhancedPrompt: result.text.trim() } });
   } catch (error) {

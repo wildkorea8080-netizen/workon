@@ -53,6 +53,9 @@ export const PUBLIC_ASK_MESSAGES = {
   noSource: '공개된 안내 자료에서 찾지 못했습니다. 아래 담당 부서로 문의해 주세요.',
 } as const;
 
+/** 시민 답이 출력 상한에 닿아 끊겼을 때 답 끝에 다는 안내(2026-12-14) — 시민 창은 이어 묻기가 없어 나눠 묻게 한다 */
+export const PUBLIC_ASK_CUT_NOTICE = '(답이 길어 여기서 끊겼습니다 — 궁금한 점을 나눠 다시 물어 주시거나 담당 부서로 문의해 주세요.)';
+
 /** 시민 상담 비서에게 붙이는 지시 — 지정한 지시문 뒤에 붙는다 */
 export function publicAskGuide(orgName: string): string {
   return [

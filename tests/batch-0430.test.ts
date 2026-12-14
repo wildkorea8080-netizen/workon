@@ -12,6 +12,7 @@ import { MODELS, estimateCostUsd } from '@/lib/models';
 import { setLlmAdapterForTests } from '@/lib/llm';
 import type { LlmAdapter, LlmStreamEvent } from '@/lib/llm/types';
 import { runToolLoop } from '@/lib/assistant/stream';
+import { appWebSearchRunner } from '@/lib/apps/app-web-lookup';
 import type { TurnContext } from '@/lib/capabilities/types';
 import type { TurnEvent } from '@/lib/assistant/types';
 
@@ -101,5 +102,22 @@ describe('서버 도구(웹 검색) 앞뒤 글 띄우기', () => {
       done,
     ] as LlmStreamEvent[]);
     expect(result.text).toBe('10,320원입니다.');
+  });
+});
+
+describe('앱 웹 검색 조회도 검색 앞뒤 글을 띄운다', () => {
+  it('조회 결과 글이 한 문장처럼 붙지 않는다', async () => {
+    const events = [
+      { type: 'text', text: '검색해 보겠습니다.' },
+      { type: 'server_tool_use', id: 's1', name: 'web_search', input: { query: 'q' } },
+      { type: 'server_tool_result', toolUseId: 's1', name: 'web_search', ok: true, sources: [{ title: '정책브리핑', url: 'https://www.korea.kr/a' }] },
+      { type: 'text', text: '- 2026년 최저임금 ' },
+      { type: 'text', text: '10,320원' },
+      { type: 'done', stopReason: 'end_turn', usage: { model: 'claude-sonnet-4-6', input_tokens: 1, output_tokens: 1 } },
+    ] as LlmStreamEvent[];
+    const stream = (() => (async function* () { for (const e of events) yield e; })()) as unknown as typeof import('@/lib/llm').streamChat;
+    const ctx = { preflight: { web_search: true }, capabilities: { web_search: {} } };
+    const result = await appWebSearchRunner({ ctx, model: 'claude-sonnet-4-6', usage: { model: 'm', input_tokens: 0, output_tokens: 0 }, stream } as never)('최저임금');
+    expect(result.content).toBe('검색해 보겠습니다.\n\n- 2026년 최저임금 10,320원');
   });
 });

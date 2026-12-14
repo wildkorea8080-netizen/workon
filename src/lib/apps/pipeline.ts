@@ -1,5 +1,5 @@
 import type { AppRunCause } from './run-cause';
-import { APP_RESEARCH_ITEM_MAX, APP_RESEARCH_OUTPUT_MAX, splitArticleQuery, APP_RESEARCH_PER_ROUND, researchPlanLines, type AppResearch, APP_CLASSIFY_TOKENS, APP_DOC_SOURCE_PATH, APP_LOOKUP_OUTPUT_MAX, stepQueryLines, refineQueryLines, APP_LOOKUP_EACH_MAX, APP_LOOKUP_REFINE_TOTAL, APP_MAX_STEPS, APP_REPEAT_MAX, APP_LOOPS_PER_RUN, branchBackIndex, branchRounds, branchJumpIndex, repeatItems, repeatsFiles, APP_LOOKUP_TOOLS, chooseBranch, classifyAnswer, classifyKey, conditionHolds, evaluationInputs, lookupArticleNumber, renderLookupQuery, type AppBranch, type AppLookupTool, type AppStep } from './definition';
+import { APP_RESEARCH_ITEM_MAX, APP_RESEARCH_OUTPUT_MAX, splitArticleQuery, APP_RESEARCH_PER_ROUND, researchPlanLines, dropCutLine, type AppResearch, APP_CLASSIFY_TOKENS, APP_DOC_SOURCE_PATH, APP_LOOKUP_OUTPUT_MAX, stepQueryLines, refineQueryLines, APP_LOOKUP_EACH_MAX, APP_LOOKUP_REFINE_TOTAL, APP_MAX_STEPS, APP_REPEAT_MAX, APP_LOOPS_PER_RUN, branchBackIndex, branchRounds, branchJumpIndex, repeatItems, repeatsFiles, APP_LOOKUP_TOOLS, chooseBranch, classifyAnswer, classifyKey, conditionHolds, evaluationInputs, lookupArticleNumber, renderLookupQuery, type AppBranch, type AppLookupTool, type AppStep } from './definition';
 import { AppInputError } from './long-input';
 import type { LlmCompletion, LlmMessage, LlmRequest, LlmUsage } from '@/lib/llm/types';
 
@@ -257,7 +257,7 @@ export async function runAppIntermediateSteps(args: {
         const response = await args.complete({ model: args.model, system: researchSystem(args.system, args.steps[index], research, found.map(label), render(), room, round + 1), messages: stageMessages(args.messages, args.records, feedback), maxTokens: APP_REFINE_TOKENS });
         args.usage.input_tokens += response.usage.input_tokens; args.usage.output_tokens += response.usage.output_tokens;
         rounds++;
-        const plan = researchPlanLines(response.text, research.tools, found.map(keyOf), room);
+        const plan = researchPlanLines(dropCutLine(response.text, response.stopReason), research.tools, found.map(keyOf), room);
         if (!plan.length) break;
         for (const item of plan) {
           // 하나가 실패해도 조사는 이어 간다(AI가 다음 라운드에 그 사실을 보고 다른 길을 고른다) — 모두 실패하면 아래에서 멈춘다
@@ -347,7 +347,7 @@ export async function runAppIntermediateSteps(args: {
         const response = await args.complete({ model: args.model, system: refineSystem(args.system, args.steps[index], found.map(f => f.query), gapQueries, render(), room), messages: stageMessages(args.messages, args.records, feedback), maxTokens: APP_REFINE_TOKENS });
         args.usage.input_tokens += response.usage.input_tokens; args.usage.output_tokens += response.usage.output_tokens;
         refined++;
-        const next = refineQueryLines(response.text, found.map(f => f.query), room);
+        const next = refineQueryLines(dropCutLine(response.text, response.stopReason), found.map(f => f.query), room);
         if (!next.length) break;
         await runQueries(next, true);
       }

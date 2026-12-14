@@ -78,6 +78,7 @@ export function appWebSearchRunner(args: AppWebLookupArgs): AppWebSearchRunner {
     const searched: AppStepSource[] = [];
     const failures: string[] = [];
     let text = '';
+    let afterTool = false;
     let searchedOk = 0;
     try {
       for (let pause = 0; ; pause++) {
@@ -90,7 +91,12 @@ export function appWebSearchRunner(args: AppWebLookupArgs): AppWebSearchRunner {
           maxTokens: APP_WEB_LOOKUP_TOKENS,
           serverTools: { webSearch: { maxUses: APP_WEB_LOOKUP_MAX_USES, ...(domains.length ? { allowedDomains: domains } : {}) } },
         })) {
-          if (event.type === 'text') text += event.text;
+          if (event.type === 'text') {
+            // 검색 앞 글('검색해 보겠습니다.')과 뒤 글이 붙지 않게 문단을 띄운다(2026-12-14 — 대화 실행기와 같은 규칙)
+            if (afterTool && text.trim() && !/\n\s*\n\s*$/.test(text)) text += /\n\s*$/.test(text) ? '\n' : '\n\n';
+            afterTool = false;
+            text += event.text;
+          } else if (event.type === 'server_tool_use') afterTool = true;
           else if (event.type === 'citation') pushSource(cited, event.source.title, event.source.url);
           else if (event.type === 'server_tool_result') {
             if (event.ok) { searchedOk++; for (const s of event.sources) pushSource(searched, s.title, s.url); }

@@ -7,7 +7,7 @@ import { toolsFor } from '@/lib/capabilities';
 import type { LlmContentBlock, LlmMessage, LlmServerTools, LlmTool, LlmUsage, LlmWebSource } from '@/lib/llm/types';
 import type { Capability, TurnContext, ToolOutcome, GeneratedFileRef } from '@/lib/capabilities/types';
 import type { ToolSource } from '@/lib/connectors';
-import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, type PreparedTurn, type SendEvent } from './types';
+import { MAX_OUTPUT_TOKENS, MAX_TOOL_ROUNDS, type PreparedTurn, type SendEvent, ANSWER_CUT_NOTICE } from './types';
 import { dedupeLinks, buildMessageRows, saveMessages, mergeUsageByModel, buildUsageDetails, writeUsageLog } from './persist';
 import { deliverNow, enqueueOutbound, shouldDeliver } from '@/lib/apps/outbound/deliver';
 import { LlmApiError, friendlyLlmMessage, llmErrorKind } from '@/lib/llm/errors';
@@ -126,8 +126,8 @@ export const CONTINUE_ANSWER_NOTICE =
   '앞 답변이 길이 제한으로 중간에 끊겼습니다. 끊긴 글자 바로 다음부터 이어서 쓰세요. ' +
   '앞에서 쓴 내용을 되풀이하거나 "이어서 쓰겠습니다" 같은 말을 붙이지 말고, 이어질 글만 쓰세요.';
 
-/** 이어 쓰기를 다 쓰고도 끊겼을 때 답 끝에 다는 안내 — 화면과 저장에 함께 남는다 */
-export const ANSWER_CUT_NOTICE = '(답이 길어 여기서 끊겼습니다 — "이어서 써 줘"라고 물으면 이어서 씁니다.)';
+/** 이어 쓰기를 다 쓰고도 끊겼을 때 답 끝에 다는 안내 — 화면과 저장에 함께 남는다(정의는 types.ts — 근거로 고쳐 쓰기도 쓴다) */
+export { ANSWER_CUT_NOTICE } from './types';
 
 /** 서버 도구가 긴 일을 멈춘 응답(`pause_turn`)을 이어 부르는 횟수 — 한 턴에 */
 export const MAX_PAUSE_RESUMES = 3;

@@ -14,7 +14,7 @@ import { todayAddendum } from '@/lib/today-prompt';
 import { checkNumbers, numbersIn } from './number-check';
 import { researchQueries, searchQueries } from './number-research';
 import { toStoredChunk } from './persist';
-import { MAX_OUTPUT_TOKENS } from './types';
+import { ANSWER_CUT_NOTICE, MAX_OUTPUT_TOKENS } from './types';
 import {
   REVISE_RULES, extraEvidence, extraEvidenceBlock, questionText, readRevision, reviseRequest, revisionEligibility, revisionPending,
   type RevisionView, type StoredRevision,
@@ -134,8 +134,10 @@ export async function reviseAnswer(actor: ActorScope, messageId: string, deps: R
     }
     // 토큰을 썼으면 글이 비어도 기록한다(과금 규약)
     await deps.logUsage(completion.usage, { departmentId: actor.departmentId, userId: actor.userId, agentId: agent.id, conversationId: conversation.id, messageId: id }).catch(() => {});
-    const text = completion.text.trim();
-    if (!text) { await release(); return fail(502, REVISE_RETRY); }
+    const body = completion.text.trim();
+    if (!body) { await release(); return fail(502, REVISE_RETRY); }
+    // 출력 상한에 닿아 잘린 답은 다 된 답처럼 두지 않는다(2026-12-14) — 대화의 끊긴 답과 같은 안내를 단다
+    const text = completion.stopReason === 'max_tokens' ? `${body}\n\n${ANSWER_CUT_NOTICE}` : body;
 
     // 대화의 숫자 확인과 같다 — 본 숫자 = 시스템 프롬프트(참고 자료·더 찾은 근거) + 질문. 요청 글의 숫자(확인해 달라는 숫자)와 앞 답변은 넣지 않는다
     const unverified = checkNumbers(text, numbersIn(system).concat(numbersIn(query)));

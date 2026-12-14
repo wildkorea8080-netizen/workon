@@ -97,6 +97,11 @@ export interface LlmRequest {
 export interface LlmCompletion {
   text: string;
   usage: LlmUsage;
+  /**
+   * 업체가 알린 멈춘 까닭(2026-12-14). `'max_tokens'`면 출력 상한에 닿아 **글이 잘렸다** — 전에는 돌려주지 않아
+   * 잘린 글이 다 된 글처럼 저장·표시됐다(근거로 고쳐 쓴 답·다듬은 지시문). 시험의 가짜 어댑터는 없을 수 있다
+   */
+  stopReason?: string | null;
 }
 
 export interface LlmAdapter {

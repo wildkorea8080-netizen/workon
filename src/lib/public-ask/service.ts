@@ -13,7 +13,7 @@ import { checkNumbers, numbersIn } from '@/lib/assistant/number-check';
 import { sourceLocationLabel, sourceTitleLabel } from '@/components/chat/source-label';
 import { kstDay, kstDayStart } from '@/lib/kst-time';
 import {
-  PUBLIC_ASK_ANSWER_MAX_TOKENS, PUBLIC_ASK_MESSAGES, PUBLIC_ASK_QUESTION_MAX, PUBLIC_ASK_STORED_ANSWER_MAX, PUBLIC_ASK_STORED_QUESTION_MAX,
+  PUBLIC_ASK_ANSWER_MAX_TOKENS, PUBLIC_ASK_CUT_NOTICE, PUBLIC_ASK_MESSAGES, PUBLIC_ASK_QUESTION_MAX, PUBLIC_ASK_STORED_ANSWER_MAX, PUBLIC_ASK_STORED_QUESTION_MAX,
   publicAskGuide, readContacts, type PublicAskConfig, type PublicAskContact, type PublicAskResult,
 } from './spec';
 
@@ -146,6 +146,7 @@ async function* answer(
   const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, publicAskGuide(org.name), todayAddendum()]);
   let text = '';
   let usage: LlmUsage | null = null;
+  let cut = false;
   try {
     for await (const ev of deps.stream({ model, system, messages: [{ role: 'user', content: question }], maxTokens: PUBLIC_ASK_ANSWER_MAX_TOKENS })) {
       if (ev.type === 'text') {
@@ -153,7 +154,14 @@ async function* answer(
         yield { type: 'delta', text: ev.text };
       } else if (ev.type === 'done') {
         usage = ev.usage;
+        cut = ev.stopReason === 'max_tokens';
       }
+    }
+    // 출력 상한에 닿아 끊긴 답은 끊겼다고 밝힌다(2026-12-14) — 전에는 잘린 문장이 다 된 답처럼 시민에게 갔다
+    if (cut) {
+      const notice = `\n\n${PUBLIC_ASK_CUT_NOTICE}`;
+      text += notice;
+      yield { type: 'delta', text: notice };
     }
   } catch {
     // 쓴 토큰을 알 수 없으면 기록만 마무리한다

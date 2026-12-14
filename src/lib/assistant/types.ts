@@ -10,6 +10,8 @@ export const HISTORY_MESSAGE_LIMIT = 20;
 /** 도구 호출 왕복 상한. 모델이 도구만 반복해서 부르는 상황을 끊는다 */
 export const MAX_TOOL_ROUNDS = 4;
 export const MAX_OUTPUT_TOKENS = 4096;
+/** 답이 출력 상한에 닿아 끊겼을 때 답 끝에 다는 안내 — 화면과 저장에 함께 남는다(대화의 이어 쓰기를 다 쓴 뒤·근거로 고쳐 쓰기) */
+export const ANSWER_CUT_NOTICE = '(답이 길어 여기서 끊겼습니다 — "이어서 써 줘"라고 물으면 이어서 씁니다.)';
 
 /**
  * SSE 이벤트. 이름과 기존 페이로드는 S1 이전과 같다. S2-a에서 tool_end에 files를, S3-b에서 done에 number_check를

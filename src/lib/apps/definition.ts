@@ -69,6 +69,16 @@ export const APP_LOOKUP_REFINE_TOTAL = 10;
 /** 더 찾기 답이 '찾을 것 없음'인가 — 첫 줄이 없음·충분·끝 따위면 멈춘다 */
 const REFINE_DONE = /^(없음|없습니다|충분(함|합니다)?|더\s*찾을\s*(것|조회어)\s*없음|끝|none|done)[.。!]?$/i;
 /** 더 찾기 답 → 새 조회어(줄마다 다듬기·이미 보낸 조회어·빈 줄 빼고, 남은 자리까지). '없음'이면 빈 목록 */
+/**
+ * 출력 상한에 닿아 끊긴 답이면 마지막 줄을 버린다(2026-12-14) — 끊긴 줄은 조회어 중간에서 잘려 엉뚱한 것을 찾는다.
+ * 끊기지 않았으면 그대로
+ */
+export function dropCutLine(text: string, stopReason: string | null | undefined): string {
+  if (stopReason !== 'max_tokens') return text;
+  const i = text.replace(/\s+$/, '').lastIndexOf('\n');
+  return i < 0 ? '' : text.slice(0, i);
+}
+
 export function refineQueryLines(text: string | undefined, sent: readonly string[], room: number): string[] {
   const first = (text ?? '').split(/\r?\n/).map(line => stepQueryText(line)).find(Boolean) ?? '';
   const bare = (q: string) => q.replace(/[*_`"'“”‘’]/g, '').replace(/\s+/g, ' ').trim();

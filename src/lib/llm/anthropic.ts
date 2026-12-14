@@ -299,6 +299,7 @@ export const anthropicAdapter: LlmAdapter = {
         input_tokens: data.usage?.input_tokens ?? 0,
         output_tokens: data.usage?.output_tokens ?? 0,
       },
+      stopReason: typeof data.stop_reason === 'string' ? data.stop_reason : null,
     };
   },
 };
