@@ -3,6 +3,14 @@
 
 
 
+## 2026-12-14(오전 2): 기관 SSO를 NAVER WORKS에 잇기 — 마이그레이션 없음
+
+- 계기: 첫 도입 기관(한국식품산업협회)의 그룹웨어(유와이즈원 wiseOne)가 NAVER WORKS와 연동돼 있다는 사용자 정보. NAVER WORKS는 표준 OIDC지만 발견 문서가 테넌트 경로(`https://auth.worksmobile.com/{tenantId}/.well-known/…`, 뿌리는 404)에 있고 그 안의 issuer·id_token `iss`는 `https://auth.worksmobile.com`이라 우리 기관 SSO(0107)가 어느 값을 넣어도 연결되지 않았다.
+- 코드: `f679e4b`·`cacfb07`(feat·docs) — 문서 issuer가 같거나 같은 https 출처의 바로 위 경로면 받고 id_token `iss`는 그 값과(`acceptedTokenIssuer`·`Discovery.token_issuer`, 다른 테넌트는 `aud`·허용 도메인이 막음), NAVER WORKS 함께 로그아웃 켜기 400(`id_token_hint` 필수 — 우리는 id_token을 저장하지 않음), 설정 화면 주소 안내. 실제 NAVER WORKS 발견 문서를 `discover()`로 읽어 확인. `tests/batch-0432.test.ts`.
+- 배포 전: 적용할 마이그레이션 없음(0142), `db:drift` 어긋남 없음, tsc 0, 전체 시험 5,948개 통과(시험 DB 없이).
+- Preview `dpl_EZHp8epzB9TMEdmKoNDcNAaP7jvt` Ready → `main` fast-forward(앞 배포 기록 커밋 `4091c14` 함께) → 운영 `dpl_7Mdn1qS5Q3xYCEura2AAZoTYjyRB` Ready.
+- 배포 뒤(로그인 없이): `/api/chat` POST·`/api/agents` 401, `/my/profile` 307, `/login`·`/ask/x`·점검 상태 200, heartbeat 정상·pg_net 200×36·최대 마이그레이션 0142. critical 1건은 알려진 메일 실패(보내는 도메인 미인증 — 사용자 몫). 실제 NAVER WORKS 계정으로 로그인해 보지는 않음 — 협회가 Developer Console에 앱을 만들고 테넌트 ID·클라이언트 ID/비밀값을 주어야 한다.
+
 ## 2026-12-14(오전): 잘린 글을 다 된 글처럼 쓰지 않기·앱 웹 검색 앞뒤 글 — 마이그레이션 없음
 
 - 계기: 모델 호출 곳마다 출력 상한에 닿았을 때를 훑음. `complete()`가 업체의 멈춘 까닭을 버려 잘린 글을 가를 수 없었다 — 근거로 고쳐 쓴 답(4,096토큰)이 잘려도 다 된 답처럼 저장, 프롬프트 다듬기가 잘린 지시문을 돌려줌(비서에 저장될 수 있음), 시민 상담 답(1,200토큰)이 끊긴 문장으로 끝남, 앱 조사 계획·더 찾기가 끊긴 마지막 줄을 조회어로 씀. 앱 웹 검색 조회 결과도 검색 앞뒤 글이 붙었다.
