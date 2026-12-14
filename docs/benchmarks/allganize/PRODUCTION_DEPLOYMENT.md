@@ -3,6 +3,14 @@
 
 
 
+## 2026-12-14(오전): 잘린 글을 다 된 글처럼 쓰지 않기·앱 웹 검색 앞뒤 글 — 마이그레이션 없음
+
+- 계기: 모델 호출 곳마다 출력 상한에 닿았을 때를 훑음. `complete()`가 업체의 멈춘 까닭을 버려 잘린 글을 가를 수 없었다 — 근거로 고쳐 쓴 답(4,096토큰)이 잘려도 다 된 답처럼 저장, 프롬프트 다듬기가 잘린 지시문을 돌려줌(비서에 저장될 수 있음), 시민 상담 답(1,200토큰)이 끊긴 문장으로 끝남, 앱 조사 계획·더 찾기가 끊긴 마지막 줄을 조회어로 씀. 앱 웹 검색 조회 결과도 검색 앞뒤 글이 붙었다.
+- 코드: `1ffb5ec`·`2edbf6a`(fix·docs) — `LlmCompletion.stopReason`, 고쳐 쓴 답 끝에 `ANSWER_CUT_NOTICE`(types.ts로 옮김), 다듬기 422, 시민 답 `PUBLIC_ASK_CUT_NOTICE`, `dropCutLine`, `appWebSearchRunner` 문단. 실제 API로 `max_tokens`가 오는 것 확인. `tests/batch-0431.test.ts`.
+- 배포 전: 적용할 마이그레이션 없음(0142), `db:drift` 어긋남 없음, tsc 0, 전체 시험 5,940개 통과(시험 DB 없이).
+- Preview `dpl_8VwJuqQixtarPy54KpQS2z367Lfo` Ready → `main` fast-forward(앞 배포 기록 커밋 `ab51e39` 함께) → 운영 `dpl_FzreEVnriXnWTNSXB3tmNMiFya9o` Ready.
+- 배포 뒤(로그인 없이): `/api/chat` POST·`/api/agents` 401, `/my/profile` 307, `/login`·`/ask/x`·점검 상태 200, heartbeat 정상·pg_net 200×36·critical/error 없음·최대 마이그레이션 0142. 운영 화면에서 잘린 답을 만들어 보지는 않음.
+
 ## 2026-12-14(아침 2): Opus 5·Sonnet 5는 생각을 꺼서 부르기·Sonnet 5 단가·서버 도구 앞뒤 글 — 마이그레이션 없음
 
 - 계기: 한 번도 실제로 불러 보지 않은 웹 검색과 등록 모델 넷을 실제 API로 돌림. 웹 검색은 Sonnet 4.6·Haiku 4.5·우리 도구와 섞인 두 라운드까지 맞게 돌았다. 그런데 ① `claude-opus-5`·`claude-sonnet-5`는 기본으로 생각(thinking)부터 해 생각 토큰이 출력 상한 안에서 먼저 쓰였다 — 상한 60의 제목 요청이 **빈 글**, 상한 200도 답이 잘림(이 코드의 상한은 모두 생각하지 않는 모델 기준, 운영 두 기관이 허용 목록에 두었고 쓰는 비서는 아직 없음) ② Sonnet 5 공식 단가 $2 / $10인데 레지스트리 3 / 15라 기록 원가를 1.5배로 적었다 ③ Opus 5 웹 검색 답이 '검색해 보겠습니다.결과 형식이…'처럼 앞뒤 글이 붙었다.
