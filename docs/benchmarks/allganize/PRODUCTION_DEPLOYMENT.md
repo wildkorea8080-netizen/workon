@@ -3,6 +3,14 @@
 
 
 
+## 2026-12-14(오후): critical 알림 메일 고리·1쪽 요약 — 마이그레이션 없음
+
+- 계기: 운영 기록 점검에서 14일 critical 90건이 모두 메일 설정 실패였다 — 보내는 도메인이 인증되지 않은 동안 critical 알림 메일이 실패하면 그 실패가 critical로 남고 한 시간 뒤 또 알림을 불렀다. 같은 날 HWPX 산출물을 처음으로 한글(2018, Hancom 10.0)에서 열어 1쪽 요약이 2쪽인 것을 찾음.
+- 코드: `7977353`·`c427cd3`(fix·docs) — 알림이 셀 critical에서 메일 설정 실패(`MAIL_CONFIG_FAILURE_MESSAGE`)를 뺌(대시보드 띠에는 그대로), 요약 고르기가 접히는 줄 수를 어림해(`summaryRenderedLines`, 44자·24줄) 칸마다 4 → 1줄로 줄임. `tests/batch-0433.test.ts`·`batch-0392.test.ts`. 시험이 만드는 엑셀 93개·HWPX 68개를 엑셀 16.0·한글로 열어 모두 정상(고칠 것 없음).
+- 배포 전: 적용할 마이그레이션 없음(0142), `db:drift` 어긋남 없음, tsc 0, 전체 시험 5,952개 통과(시험 DB 없이).
+- Preview `dpl_8Wbgujyj1yz2PTF4dDs92kDCBN4c` Ready → `main` fast-forward(앞 배포 기록 커밋 `5622f96` 함께) → 운영 `dpl_EtXEJBFEFjhQuEecYrvP1PYL3i2D` Ready.
+- 배포 뒤(로그인 없이): `/api/chat` POST·`/api/agents` 401, `/my/profile` 307, `/login`·`/ask/x`·점검 상태 200, heartbeat 정상·pg_net 200×36·최근 30분 critical/error 없음·최대 마이그레이션 0142. 운영 메일은 여전히 실패(보내는 도메인 미인증 — 사용자 몫), 이제 알림 고리는 돌지 않는다.
+
 ## 2026-12-14(오전 2): 기관 SSO를 NAVER WORKS에 잇기 — 마이그레이션 없음
 
 - 계기: 첫 도입 기관(한국식품산업협회)의 그룹웨어(유와이즈원 wiseOne)가 NAVER WORKS와 연동돼 있다는 사용자 정보. NAVER WORKS는 표준 OIDC지만 발견 문서가 테넌트 경로(`https://auth.worksmobile.com/{tenantId}/.well-known/…`, 뿌리는 404)에 있고 그 안의 issuer·id_token `iss`는 `https://auth.worksmobile.com`이라 우리 기관 SSO(0107)가 어느 값을 넣어도 연결되지 않았다.
