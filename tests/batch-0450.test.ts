@@ -103,3 +103,12 @@ describe('리뷰 고침 I2', () => {
     expect(src).not.toMatch(/replaceLastTurn\(list,/);
   });
 });
+
+describe('Esc', () => {
+  it('원문에서 보기 창이 열려 있으면 근거 창은 Esc로 닫지 않는다(위 창만 닫힘)', () => {
+    const src = readFileSync('src/components/chat/SourcePanel.tsx', 'utf8');
+    expect(src).toContain('if (!open || viewing) return;');
+    expect(src.indexOf('const [viewing, setViewing]')).toBeLessThan(src.indexOf("if (e.key === 'Escape') onClose();"));
+  });
+});
+

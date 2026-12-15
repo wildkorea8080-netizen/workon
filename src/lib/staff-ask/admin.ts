@@ -55,13 +55,15 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promi
   };
 }
 
-export type StaffSaveResult = { ok: true; switched: 'on' | 'off' | null; enabled: boolean } | { ok: false; status: number; message: string };
+/** restoredAgents — 비서를 하나도 고르지 않고 켜서 되돌려 넣은 비서 이름(화면이 알린다) */
+export type StaffSaveResult = { ok: true; switched: 'on' | 'off' | null; enabled: boolean; restoredAgents: string[] } | { ok: false; status: number; message: string };
 
 export async function saveStaffSettings(orgId: string, raw: Record<string, unknown>, deps: StaffAdminDeps): Promise<StaffSaveResult> {
   const [row, choices] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps)]);
   const allowed = new Set(choices.map((a) => a.id.toLowerCase()));
   const stillChoices = (ids: string[]) => ids.filter((id) => allowed.has(id.toLowerCase()));
   const body = { ...raw };
+  let restored: string[] = [];
   // 골라 두었다가 고를 수 없게 된 비서는 조용히 뗀다(그대로 두면 끄기·상한 바꾸기까지 거절된다)
   if (Array.isArray(raw.agentIds) && row) {
     const saved = new Set(row.agent_ids.map((id) => id.toLowerCase()));
@@ -72,6 +74,7 @@ export async function saveStaffSettings(orgId: string, raw: Record<string, unkno
     const fallback = kept.length ? kept : defaultIds(choices);
     if (fallback.length === 0) return { ok: false, status: 409, message: `'${STAFF_ASK_DEFAULT_AGENT_NAME}'를 먼저 '비서 관리'의 기본 비서·앱 세트에서 깔거나, 직원이 쓸 비서를 골라 주세요.` };
     body.agentIds = fallback;
+    restored = fallback.map((id) => choices.find((a) => a.id.toLowerCase() === id.toLowerCase())?.name ?? '').filter(Boolean);
   }
   const parsed = parseStaffSettings(body);
   if (!parsed.ok) return { ok: false, status: 400, message: parsed.message };
@@ -87,7 +90,7 @@ export async function saveStaffSettings(orgId: string, raw: Record<string, unkno
     agent_ids: v.agentIds,
     daily_cap: v.dailyCap,
   });
-  return { ok: true, enabled: v.enabled, switched: wasEnabled === v.enabled ? null : v.enabled ? 'on' : 'off' };
+  return { ok: true, enabled: v.enabled, switched: wasEnabled === v.enabled ? null : v.enabled ? 'on' : 'off', restoredAgents: restored };
 }
 
 /** 새 열쇠 — 옛 링크는 그 순간 끊긴다. 열쇠는 돌려줄 뿐 저장하지 않는다 */

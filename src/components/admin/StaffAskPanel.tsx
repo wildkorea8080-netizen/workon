@@ -47,14 +47,21 @@ export default function StaffAskPanel() {
     setConfirmKey(false);
     if (!r.ok) { setMsg({ ok: false, text: serverErrorText(r.body, '링크를 만들지 못했습니다.') }); return; }
     setLink((r.body as { data: { link: string } }).data.link);
-    await load();
+    // 설정을 다시 읽지 않는다 — 저장하지 않은 체크·상한 고침이 사라지지 않게(링크 있음만 바꿈)
+    setLoaded((l) => (l ? { ...l, hasKey: true } : l));
   });
 
   const save = () => action.run('save', async () => {
     setMsg(null);
     const r = await requestJson('/api/admin/staff-ask', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled, reason, agentIds, dailyCap }) });
     if (!r.ok) { setMsg({ ok: false, text: serverErrorText(r.body, '직원 바로 묻기 설정을 저장하지 못했습니다.') }); return; }
-    setMsg({ ok: true, text: enabled ? '저장했습니다. 직원이 링크로 물을 수 있습니다.' : '저장했습니다. 직원 창은 닫혀 있습니다.' });
+    const restored = ((r.body as { data?: { restoredAgents?: string[] } }).data?.restoredAgents ?? []).filter(Boolean);
+    setMsg({
+      ok: true,
+      text: enabled
+        ? `저장했습니다. 직원이 링크로 물을 수 있습니다.${restored.length ? ` 비서를 고르지 않아 '${restored.join("', '")}'(으)로 켰습니다.` : ''}`
+        : '저장했습니다. 직원 창은 닫혀 있습니다.',
+    });
     await load();
   });
 

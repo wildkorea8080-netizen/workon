@@ -54,5 +54,5 @@ export async function PUT(request: NextRequest) {
     ...(typeof body.reason === 'string' && body.reason.trim() ? { reason: body.reason.trim().slice(0, 300) } : {}),
     agents: Array.isArray(body.agentIds) ? body.agentIds.length : undefined, daily_cap: typeof body.dailyCap === 'number' ? body.dailyCap : undefined,
   }, 'high');
-  return NextResponse.json({ ok: true, data: { enabled: r.enabled } });
+  return NextResponse.json({ ok: true, data: { enabled: r.enabled, restoredAgents: r.restoredAgents } });
 }

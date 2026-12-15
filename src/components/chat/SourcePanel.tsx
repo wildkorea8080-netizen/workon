@@ -30,14 +30,16 @@ interface SourcePanelProps {
 export default function SourcePanel({ source, onClose, docAccess }: SourcePanelProps) {
   const open = source !== null;
 
+  const [viewing, setViewing] = useState(false);
+  // 원문에서 보기 창이 열려 있으면 Esc는 그 창만 닫는다(그 창이 따로 듣는다) — 근거 창까지 함께 닫히지 않게
   useEffect(() => {
-    if (!open) return;
+    if (!open || viewing) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, viewing, onClose]);
 
   const title = source ? sourceTitleLabel(source) : '';
   const text = source?.text?.trim() ?? '';
@@ -45,7 +47,6 @@ export default function SourcePanel({ source, onClose, docAccess }: SourcePanelP
   const canOpenOriginal = !!source && (docAccess ? docAccess.canOpenOriginal(source) : !!originalHref);
   const plainTextHref = source && !docAccess ? sourceTextHref(source) : null;
   const textRequest = source ? (docAccess ? docAccess.textRequest(source) : plainTextHref ? { href: plainTextHref } : null) : null;
-  const [viewing, setViewing] = useState(false);
   // 다른 근거를 열거나 창을 닫으면 원문 보기도 닫는다
   useEffect(() => { setViewing(false); }, [source]);
   const hasPage = typeof source?.page === 'number' && source.page > 0;

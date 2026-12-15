@@ -114,3 +114,23 @@ describe('리뷰 고침', () => {
     expect(saved.at(-1)).not.toHaveProperty('key_hash');
   });
 });
+
+describe('첫 사용 다듬기', () => {
+  it('비서를 고르지 않고 켜면 되돌린 비서 이름을 알려 준다', async () => {
+    const { d } = deps({ organization_id: ORG, enabled: false, enabled_at: null, enabled_reason: null, key_hash: 'a'.repeat(64), agent_ids: [], daily_cap: 1000 });
+    expect(await saveStaffSettings(ORG, { enabled: true, reason: '시작', agentIds: [] }, d)).toMatchObject({ ok: true, restoredAgents: ['기관 규정 안내 비서'] });
+  });
+  it('비서를 골라 켜면 되돌린 비서가 없다', async () => {
+    const { d } = deps({ organization_id: ORG, enabled: false, enabled_at: null, enabled_reason: null, key_hash: 'a'.repeat(64), agent_ids: [], daily_cap: 1000 });
+    const r = await saveStaffSettings(ORG, { enabled: true, reason: '시작', agentIds: [OTHER] }, d);
+    expect(r.ok && r.restoredAgents).toEqual([]);
+  });
+  it('링크 만들기는 저장하지 않은 고침을 지우지 않는다(설정을 다시 읽지 않음)', () => {
+    const src = readFileSync('src/components/admin/StaffAskPanel.tsx', 'utf8');
+    const issue = src.slice(src.indexOf('const issue = '), src.indexOf('const save = '));
+    expect(issue).not.toContain('load()');
+    expect(issue).toContain('hasKey: true');
+    expect(readFileSync('src/app/api/admin/staff-ask/route.ts', 'utf8')).toContain('restoredAgents');
+  });
+});
+
