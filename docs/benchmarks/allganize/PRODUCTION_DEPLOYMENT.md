@@ -3,6 +3,15 @@
 
 
 
+## 2026-12-15(오전): 서버를 멈추게 하던 길들 — 압축 폭탄·깨진 파일·느린 정규식·시간 제한 외 — 마이그레이션 없음
+
+- 계기: 장부의 남은 확인(A24 주입 평가·A25 악성 파일·A30 업무 끈 기관)을 실제로 해 보고, 그 김에 같은 꼴을 코드 전체에서 훑음.
+- 코드: `8116ee8`·`be3e26c`·`8901635`(fix·docs·fix) — 압축 폭탄(zip·HWP 5.0·PDF 필터 사슬, 170KB 워드가 2GB 힙을 다 써 프로세스가 죽던 것), 깨진 PDF·워드가 남기던 처리되지 않은 거부(pdf.js·mammoth를 `scripts/patch-deps.mjs`가 `postinstall`·`prebuild`에 고침 — 빌드 로그에 `[patch-deps]` 다섯 줄 확인), 긴 공백 정규식(대화 입력 필터 53초 → 1ms), 시간 제한(메일 10초·Supabase DB/인증 30초·저장소 120초·미들웨어 5초), 시민 상담 창을 닫아도 사용 기록이 남게, 대화 문서 근거 속 지시 따르지 않기, 첨부 읽기 고침(엑셀 수식 0·PDF 숫자 붙음·HWPX/워드 표·UTF-16·스캔 표), 긴 빈 표 양식, 감사·이용통계 CSV 파일 이름 날짜. `tests/batch-0434~0445`.
+- 배포 전: 적용할 마이그레이션 없음(0142), `db:drift` 어긋남 없음, tsc 0, 전체 시험 6,026개 통과(시험 DB 없이).
+- 첫 Preview `dpl_9LF3EFtHaEb14TLB3vyCrgDJTCzE`(`be3e26c`)는 설치 단계에서 실패 — `.vercelignore`가 `scripts` 폴더를 통째로 빼 `postinstall`이 `scripts/patch-deps.mjs`를 못 찾음. `scripts/*` + `!scripts/patch-deps.mjs`로 고치고 시험이 막게 함(`8901635`).
+- Preview `dpl_2eyymSjTR4k5kBDEh5iidXQMPcZC` Ready → `main` fast-forward(앞 배포 기록 커밋 `ee91e2a` 함께) → 운영 `dpl_3B7ydYATJ1u2PwHqaKmLdGKSHTYb` Ready.
+- 배포 뒤(로그인 없이): `/api/chat` POST·`/api/agents` 401, `/my/profile` 307, `/login`·`/ask/x`·점검 상태 200(미들웨어 새 DB 읽기 길로 0.5~1초), heartbeat 정상·pg_net 200×36·최근 30분 critical/error 없음·최대 마이그레이션 0142. 운영에서 폭탄·깨진 파일을 올려 보지는 않음.
+
 ## 2026-12-14(오후): critical 알림 메일 고리·1쪽 요약 — 마이그레이션 없음
 
 - 계기: 운영 기록 점검에서 14일 critical 90건이 모두 메일 설정 실패였다 — 보내는 도메인이 인증되지 않은 동안 critical 알림 메일이 실패하면 그 실패가 critical로 남고 한 시간 뒤 또 알림을 불렀다. 같은 날 HWPX 산출물을 처음으로 한글(2018, Hancom 10.0)에서 열어 1쪽 요약이 2쪽인 것을 찾음.

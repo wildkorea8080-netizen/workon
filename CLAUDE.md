@@ -33,6 +33,7 @@
 - (2026-11-06 오후) 사이드바 접기(`4eadd5d`, 마이그레이션 없음)를 `dpl_52UMLxUB2xd3VuLCJbg9yiXFYJf9`로 배포했다.
 - (2026-11-06 밤) 기관 테마 색(0067 운영 적용)·위쪽 막대 없이 사이드바 하나·홈에서 바로 묻기·한글 조합 중 Enter·브랜딩 기억과 캐시(`04b83f1`까지 9개 커밋)를 `dpl_GMfSVYBHt43zHzY5TKrmz6n9rXiH`로 배포했다.
 - (2026-11-07 밤) 입력형 앱 실행 화면의 예상 AI 호출 수(`6a7d080`, 마이그레이션 없음)를 `dpl_8iudnDGn2B2xk2w7exnrb5mPDFZx`로 배포했다.
+- (2026-12-15 오전) 서버를 멈추게 하던 길들 — 압축 폭탄(zip·HWP·PDF 필터 사슬)·깨진 PDF/워드의 처리되지 않은 거부(`scripts/patch-deps.mjs` — postinstall·prebuild, `.vercelignore`가 이 파일은 올림)·느린 정규식·메일/Supabase/미들웨어 시간 제한·시민 상담 끊김 기록·문서 근거 주입 규칙·첨부 읽기 고침(`8901635`까지 3개 커밋, 마이그레이션 없음)을 `dpl_3B7ydYATJ1u2PwHqaKmLdGKSHTYb`로 배포했다 — 첫 Preview는 `.vercelignore`가 scripts를 통째로 빼 설치에서 실패, 운영에서 폭탄·깨진 파일을 올려 보지는 않음.
 - (2026-12-14 오후) critical 알림 메일이 메일 설정 실패로 한 시간마다 스스로 돌던 것·1쪽 요약이 2쪽으로 넘치던 것(`c427cd3`까지 2개 커밋, 마이그레이션 없음 — 같은 날 시험이 만드는 엑셀 93개·HWPX 68개를 엑셀·한글로 열어 고칠 것 없음)을 `dpl_EtXEJBFEFjhQuEecYrvP1PYL3i2D`로 배포했다 — 운영에서 요약 파일을 받아 보지는 않음.
 - (2026-12-14 오전 2) 기관 SSO를 NAVER WORKS에 잇기 — 테넌트 경로 발견 문서의 issuer(`cacfb07`까지 2개 커밋, 마이그레이션 없음)를 `dpl_7Mdn1qS5Q3xYCEura2AAZoTYjyRB`로 배포했다 — 실제 NAVER WORKS 발견 문서로 확인, 실제 계정으로 로그인해 보지는 않음.
 - (2026-12-14 오전) 잘린 글을 다 된 글처럼 쓰지 않기(근거로 고쳐 쓴 답·프롬프트 다듬기·시민 상담 답·앱 조사 계획)·앱 웹 검색 앞뒤 글 띄우기(`2edbf6a`까지 2개 커밋, 마이그레이션 없음)를 `dpl_FzreEVnriXnWTNSXB3tmNMiFya9o`로 배포했다 — 실제 API로 `max_tokens` 확인, 운영 화면에서 잘린 답을 만들어 보지는 않음.
