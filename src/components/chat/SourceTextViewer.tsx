@@ -7,14 +7,14 @@ import { locatePassage } from './source-locate';
  * 원문에서 보기(2026-11-06) — 근거 문서의 원본을 글로 다시 읽어 보이고, 근거 발췌의 자리를 칠해 그곳으로 내린다.
  * 위치는 글자·숫자만 맞대 찾는다(`locatePassage`) — 못 찾으면 글만 보이고 그렇다고 알린다. 원본 서식(표 선·글꼴)은 보이지 않는다
  */
-export default function SourceTextViewer({ href, title, passage, onClose }: { href: string; title: string; passage: string; onClose: () => void }) {
+export default function SourceTextViewer({ href, init, title, passage, onClose }: { href: string; init?: RequestInit; title: string; passage: string; onClose: () => void }) {
   const [state, setState] = useState<{ text: string; truncated: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const markRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     let live = true;
-    void fetch(href)
+    void fetch(href, init)
       .then(async (res) => {
         const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { text: string; truncated: boolean }; error?: { message?: string } } | null;
         if (!live) return;
@@ -23,6 +23,8 @@ export default function SourceTextViewer({ href, title, passage, onClose }: { hr
       })
       .catch(() => live && setError('원문을 불러오지 못했습니다.'));
     return () => { live = false; };
+    // init(열쇠 머리글)은 href와 함께 정해진다 — 그릴 때마다 새 객체라 deps에 넣지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [href]);
 
   useEffect(() => {

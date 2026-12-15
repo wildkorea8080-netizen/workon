@@ -5,6 +5,7 @@
 // **확인 못 하면 닫힘** — 읽기 실패는 던지고(라우트가 503) 기관 한도·금지어도 못 읽으면 묻지 않는다(직원 길의 '못 읽으면 허용'과 반대).
 import { createHash } from 'crypto';
 import type { LlmRequest, LlmStreamEvent, LlmUsage } from '@/lib/llm/types';
+import { streamGroundedAnswer } from '@/lib/answer-stream';
 import type { RetrievedChunk } from '@/lib/db';
 import { buildSystemPrompt } from '@/lib/assistant/prompt';
 import { todayAddendum } from '@/lib/today-prompt';
@@ -146,28 +147,16 @@ async function* answer(
   const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, publicAskGuide(org.name), todayAddendum()]);
   let text = '';
   let usage: LlmUsage | null = null;
-  let cut = false;
-  try {
-    for await (const ev of deps.stream({ model, system, messages: [{ role: 'user', content: question }], maxTokens: PUBLIC_ASK_ANSWER_MAX_TOKENS })) {
-      if (ev.type === 'text') {
-        text += ev.text;
-        yield { type: 'delta', text: ev.text };
-      } else if (ev.type === 'done') {
-        usage = ev.usage;
-        cut = ev.stopReason === 'max_tokens';
-      }
+  // 출력 상한에 닿아 끊긴 답은 끊겼다고 밝힌다(2026-12-14) — 전에는 잘린 문장이 다 된 답처럼 시민에게 갔다
+  for await (const ev of streamGroundedAnswer({ system, question, model, maxTokens: PUBLIC_ASK_ANSWER_MAX_TOKENS, cutNotice: PUBLIC_ASK_CUT_NOTICE, stream: deps.stream })) {
+    if (ev.type === 'delta') yield ev;
+    else if (ev.type === 'end') { text = ev.text; usage = ev.usage; }
+    else {
+      // 쓴 토큰을 알 수 없으면 기록만 마무리한다
+      await finish({ result: 'unavailable', question: question.slice(0, PUBLIC_ASK_STORED_QUESTION_MAX), answer: ev.text.slice(0, PUBLIC_ASK_STORED_ANSWER_MAX) || null, model }).catch(() => {});
+      yield { type: 'error', message: PUBLIC_ASK_MESSAGES.unavailable };
+      return;
     }
-    // 출력 상한에 닿아 끊긴 답은 끊겼다고 밝힌다(2026-12-14) — 전에는 잘린 문장이 다 된 답처럼 시민에게 갔다
-    if (cut) {
-      const notice = `\n\n${PUBLIC_ASK_CUT_NOTICE}`;
-      text += notice;
-      yield { type: 'delta', text: notice };
-    }
-  } catch {
-    // 쓴 토큰을 알 수 없으면 기록만 마무리한다
-    await finish({ result: 'unavailable', question: question.slice(0, PUBLIC_ASK_STORED_QUESTION_MAX), answer: text.slice(0, PUBLIC_ASK_STORED_ANSWER_MAX) || null, model }).catch(() => {});
-    yield { type: 'error', message: PUBLIC_ASK_MESSAGES.unavailable };
-    return;
   }
   const found = prepared.chunks.length > 0;
   const sources = Array.from(new Set(prepared.chunks.map((c) => {

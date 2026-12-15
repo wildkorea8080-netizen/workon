@@ -1,0 +1,129 @@
+// src/lib/staff-ask/admin.ts
+// 직원 바로 묻기(0143) 기관 관리자 설정 — 보기·저장·링크 새로 만들기. 권한(기관 전체 관리자·대리 접근)은 라우트가 본다.
+// 처음(설정 행 없음)에는 '기관 규정 안내 비서' 하나만 골라 둔다. 켜려면 링크(열쇠)가 있어야 한다. 열쇠는 한 번만 돌려주고 DB에는 SHA-256만
+import { randomBytes } from 'crypto';
+import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { kstDay, kstDayStart } from '@/lib/kst-time';
+import { STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, isStaffAgentChoice, parseStaffSettings } from './spec';
+import { staffKeyHash, type StaffAgent } from './service';
+import { STAFF_AGENT_COLUMNS } from './deps';
+
+export type StaffSettingsDbRow = {
+  organization_id: string; enabled: boolean; enabled_at: string | null; enabled_reason: string | null;
+  key_hash: string | null; agent_ids: string[]; daily_cap: number;
+};
+
+export interface StaffAdminDeps {
+  loadSettings(orgId: string): Promise<StaffSettingsDbRow | null>;
+  /** 이 기관의 지우지 않은 비서(판정은 isStaffAgentChoice가 한다) */
+  loadOrgAgents(orgId: string): Promise<StaffAgent[]>;
+  /** 오늘(한국 날) 모델을 부른 질문 수 */
+  countToday(orgId: string, dayStart: string): Promise<number>;
+  /** 행 쓰기 — key_hash를 빼고 보내면 그 칸은 건드리지 않는다(설정 저장은 열쇠를 쓰지 않음) */
+  upsert(row: Omit<StaffSettingsDbRow, 'key_hash'> & { key_hash?: string | null }): Promise<void>;
+  now(): number;
+}
+
+export type StaffAdminView = {
+  enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number;
+  /** 처음인데 '기관 규정 안내 비서'가 없다 — 기본 비서·앱 세트에서 깔라고 안내 */
+  defaultMissing: boolean;
+  choices: { id: string; name: string; description: string | null }[];
+};
+
+const kstDayStartIso = (now: number): string => kstDayStart(kstDay(now)).toISOString();
+
+async function choicesOf(orgId: string, deps: StaffAdminDeps) {
+  return (await deps.loadOrgAgents(orgId)).filter((a) => isStaffAgentChoice(a, orgId));
+}
+
+const defaultIds = (choices: StaffAgent[]) => choices.filter((a) => a.name.trim() === STAFF_ASK_DEFAULT_AGENT_NAME).slice(0, 1).map((a) => a.id);
+
+export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promise<StaffAdminView> {
+  const [row, choices, todayCount] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps), deps.countToday(orgId, kstDayStartIso(deps.now()))]);
+  const initial = row ? null : defaultIds(choices);
+  return {
+    enabled: row?.enabled === true,
+    reason: row?.enabled_reason ?? null,
+    dailyCap: row?.daily_cap ?? STAFF_ASK_DAILY_CAP.default,
+    // 골라 둔 비서가 그 사이 고를 수 없게 됐으면(지움·끔·문서 찾기 끔) 빼고 보인다 — 화면에 체크 칸이 없어 뺄 수도 없다
+    agentIds: row ? row.agent_ids.filter((id) => choices.some((a) => a.id.toLowerCase() === id.toLowerCase())) : initial!,
+    hasKey: !!row?.key_hash,
+    todayCount,
+    defaultMissing: !row && initial!.length === 0,
+    choices: choices.map((a) => ({ id: a.id, name: a.name, description: a.description ?? null })),
+  };
+}
+
+export type StaffSaveResult = { ok: true; switched: 'on' | 'off' | null; enabled: boolean } | { ok: false; status: number; message: string };
+
+export async function saveStaffSettings(orgId: string, raw: Record<string, unknown>, deps: StaffAdminDeps): Promise<StaffSaveResult> {
+  const [row, choices] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps)]);
+  const allowed = new Set(choices.map((a) => a.id.toLowerCase()));
+  const stillChoices = (ids: string[]) => ids.filter((id) => allowed.has(id.toLowerCase()));
+  const body = { ...raw };
+  // 골라 두었다가 고를 수 없게 된 비서는 조용히 뗀다(그대로 두면 끄기·상한 바꾸기까지 거절된다)
+  if (Array.isArray(raw.agentIds) && row) {
+    const saved = new Set(row.agent_ids.map((id) => id.toLowerCase()));
+    body.agentIds = (raw.agentIds as unknown[]).filter((id) => typeof id !== 'string' || allowed.has(id.toLowerCase()) || !saved.has(id.toLowerCase()));
+  }
+  if (raw.enabled === true && (!Array.isArray(body.agentIds) || body.agentIds.length === 0)) {
+    const kept = stillChoices(row?.agent_ids ?? []);
+    const fallback = kept.length ? kept : defaultIds(choices);
+    if (fallback.length === 0) return { ok: false, status: 409, message: `'${STAFF_ASK_DEFAULT_AGENT_NAME}'를 먼저 '비서 관리'의 기본 비서·앱 세트에서 깔거나, 직원이 쓸 비서를 골라 주세요.` };
+    body.agentIds = fallback;
+  }
+  const parsed = parseStaffSettings(body);
+  if (!parsed.ok) return { ok: false, status: 400, message: parsed.message };
+  const v = parsed.value;
+  if (v.agentIds.some((id) => !allowed.has(id))) return { ok: false, status: 400, message: '직원 창에 둘 수 없는 비서가 들어 있습니다(기관 전체 공개·켜짐·문서 찾기가 켜진 공식 비서만).' };
+  if (v.enabled && !row?.key_hash) return { ok: false, status: 409, message: '먼저 링크를 만들어 주세요.' };
+  const wasEnabled = row?.enabled === true;
+  await deps.upsert({
+    organization_id: orgId,
+    enabled: v.enabled,
+    enabled_at: v.enabled ? (wasEnabled && row?.enabled_at ? row.enabled_at : new Date(deps.now()).toISOString()) : null,
+    enabled_reason: v.enabled ? v.reason : null,
+    agent_ids: v.agentIds,
+    daily_cap: v.dailyCap,
+  });
+  return { ok: true, enabled: v.enabled, switched: wasEnabled === v.enabled ? null : v.enabled ? 'on' : 'off' };
+}
+
+/** 새 열쇠 — 옛 링크는 그 순간 끊긴다. 열쇠는 돌려줄 뿐 저장하지 않는다 */
+export async function issueStaffKey(orgId: string, deps: StaffAdminDeps): Promise<{ key: string; replaced: boolean }> {
+  const [row, choices] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps)]);
+  const key = randomBytes(32).toString('base64url');
+  await deps.upsert(row
+    ? { ...row, key_hash: staffKeyHash(key) }
+    : { organization_id: orgId, enabled: false, enabled_at: null, enabled_reason: null, key_hash: staffKeyHash(key), agent_ids: defaultIds(choices), daily_cap: STAFF_ASK_DAILY_CAP.default });
+  return { key, replaced: !!row?.key_hash };
+}
+
+export function staffAdminDeps(): StaffAdminDeps {
+  return {
+    async loadSettings(orgId) {
+      const { data, error } = await supabaseAdmin.from('staff_ask_settings')
+        .select('organization_id, enabled, enabled_at, enabled_reason, key_hash, agent_ids, daily_cap').eq('organization_id', orgId).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    async loadOrgAgents(orgId) {
+      const { data, error } = await supabaseAdmin.from('agents').select(STAFF_AGENT_COLUMNS)
+        .eq('organization_id', orgId).eq('tier', 'official').is('deleted_at', null).order('display_order', { ascending: true }).order('name', { ascending: true }).limit(500);
+      if (error) throw error;
+      return data ?? [];
+    },
+    async countToday(orgId, dayStart) {
+      const { count, error } = await supabaseAdmin.from('staff_ask_logs').select('id', { count: 'exact', head: true })
+        .eq('organization_id', orgId).gte('created_at', dayStart).in('result', ['answering', 'answered', 'no_source']);
+      if (error) throw error;
+      return count ?? 0;
+    },
+    async upsert(row) {
+      const { error } = await supabaseAdmin.from('staff_ask_settings').upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'organization_id' });
+      if (error) throw error;
+    },
+    now: () => Date.now(),
+  };
+}

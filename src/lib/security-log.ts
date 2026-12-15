@@ -81,6 +81,9 @@ export type SecurityEventType =
   | 'budget_alert_recipients_changed'
   /** 기관 전체 관리자가 시민 상담 창을 켜고 끄거나 설정·시민 전용 비서를 바꿈 (0136) */
   | 'public_ask_changed'
+  /** 기관 전체 관리자가 직원 바로 묻기 링크를 켜고 끄거나 비서·상한을 바꿈 / 링크를 새로 만듦 (0143) */
+  | 'staff_ask_changed'
+  | 'staff_ask_key_issued'
   | 'sso_backchannel_logout'
   | 'user_budget_changed'
   /** 기관 관리자가 직원을 초대함 / 초대를 취소함 (2026-11-18) */

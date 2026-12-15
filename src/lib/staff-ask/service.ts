@@ -1,0 +1,172 @@
+// src/lib/staff-ask/service.ts
+// 직원 바로 묻기 링크(2026-12-15, 0143) — 로그인 없는 직원 질문 한 번.
+// 열쇠(SHA-256)로 기관 설정을 찾고 → 켜짐·기관 상태·접속 허용 IP → 고른 비서(질문마다 다시 확인) → 기관 예산 → 하루 상한 → 개인정보·금지어
+// → 문서 찾기(prepareLikeChat) → 모델 한 번(answer-stream) → 숫자 확인·요일 맞대기 → 사용 기록(staff_ask)·기록 마무리(글 없음).
+// **확인 못 하면 닫힘** — 읽기 실패는 던진다(라우트가 503). 시민 상담 창(public-ask)과 같은 결.
+import { createHash } from 'crypto';
+import type { LlmRequest, LlmStreamEvent, LlmUsage } from '@/lib/llm/types';
+import type { RetrievedChunk } from '@/lib/db';
+import { buildSystemPrompt } from '@/lib/assistant/prompt';
+import { todayAddendum } from '@/lib/today-prompt';
+import { findWeekdayMismatches, weekdayCheckNote } from '@/lib/weekday-check';
+import { checkNumbers, numbersIn } from '@/lib/assistant/number-check';
+import { isIpAllowed } from '@/lib/ip-access';
+import { kstDay, kstDayStart } from '@/lib/kst-time';
+import { isStoppedOrgStatus } from '@/lib/org-status';
+import { streamGroundedAnswer } from '@/lib/answer-stream';
+import {
+  STAFF_ASK_ANSWER_MAX_TOKENS, STAFF_ASK_CUT_NOTICE, STAFF_ASK_MESSAGES, STAFF_ASK_QUESTION_MAX,
+  isStaffAgentChoice, isStaffKey, staffAskGuide, type StaffAgentRow,
+} from './spec';
+
+export type StaffOrg = { id: string; name: string; status: string | null; logo_url: string | null; theme_color: string | null; type: string | null; allowed_ips: string[] | null };
+export type StaffSettingsRow = { organization_id: string; enabled: boolean; agent_ids: string[]; daily_cap: number };
+export type StaffAgent = StaffAgentRow & { name: string; description: string | null; department_id: string; model_id: string | null; system_prompt: string | null };
+export type StaffLogPatch = { result: 'answered' | 'no_source' | 'rejected' | 'unavailable'; input_tokens?: number; output_tokens?: number };
+
+/** 바깥(DB·NODA·모델)과의 이음매 — 읽기 실패는 던진다 */
+export interface StaffAskDeps {
+  loadSettingsByKeyHash(hash: string): Promise<StaffSettingsRow | null>;
+  loadOrg(orgId: string): Promise<StaffOrg | null>;
+  /** 고른 id의 비서 행(없는 것은 빠짐) */
+  loadAgents(ids: string[]): Promise<StaffAgent[]>;
+  orgBudgetExhausted(orgId: string): Promise<boolean>;
+  claim(orgId: string, agentId: string, dayStart: string, cap: number): Promise<{ status: 'ok' | 'capped'; id?: string }>;
+  passesFilter(departmentId: string, text: string): Promise<boolean>;
+  prepare(agentId: string, orgId: string, query: string, previousQuestion?: string): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string } | null>;
+  resolveModel(requested: string | null, orgId: string): Promise<string>;
+  stream(req: LlmRequest): AsyncGenerator<LlmStreamEvent>;
+  finishLog(id: string, patch: StaffLogPatch): Promise<void>;
+  logUsage(departmentId: string, agentId: string, usage: LlmUsage): Promise<void>;
+  now(): number;
+}
+
+export type StaffRejection = { ok: false; status: number; code: string; message: string };
+export type StaffAccess = { ok: true; org: StaffOrg; settings: StaffSettingsRow; agents: StaffAgent[] };
+
+/** 화면으로 가는 근거 조각 — 유사도는 내보내지 않는다(0) */
+export type StaffChunk = Pick<RetrievedChunk, 'documentId' | 'documentTitle' | 'chunkIndex' | 'n' | 'text' | 'page' | 'cellRange' | 'section' | 'scope' | 'editionYear' | 'effectiveFrom'> & { similarity: 0 };
+
+export type StaffAskEvent =
+  | { type: 'delta'; text: string }
+  | { type: 'done'; found: boolean; chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null }
+  | { type: 'error'; message: string };
+
+export type StaffConfig = { orgName: string; logoUrl: string | null; themeColor: string | null; agents: { id: string; name: string; description: string | null }[] };
+
+export const staffKeyHash = (key: string): string => createHash('sha256').update(key).digest('hex');
+
+const reject = (status: number, code: string, message: string): StaffRejection => ({ ok: false, status, code, message });
+
+/** 열쇠·켜짐·기관 상태·접속 허용 IP·고른 비서 — 질문·설정·원본 요청이 모두 이것으로 시작한다 */
+export async function resolveStaffAccess(key: unknown, ip: string | null, deps: Pick<StaffAskDeps, 'loadSettingsByKeyHash' | 'loadOrg' | 'loadAgents'>): Promise<StaffAccess | StaffRejection> {
+  if (!isStaffKey(key)) return reject(401, 'bad_key', STAFF_ASK_MESSAGES.badKey);
+  const settings = await deps.loadSettingsByKeyHash(staffKeyHash(key));
+  if (!settings) return reject(401, 'bad_key', STAFF_ASK_MESSAGES.badKey);
+  const org = await deps.loadOrg(settings.organization_id);
+  if (!org || !settings.enabled || isStoppedOrgStatus(org.status)) return reject(403, 'closed', STAFF_ASK_MESSAGES.closed);
+  // 허용 목록이 있으면 주소를 모를 때도 닫는다 — 로그인 없는 창이라 열쇠 다음 칸이 이것뿐이다(isIpAllowed는 모르면 연다)
+  const allowed = org.allowed_ips ?? [];
+  if (allowed.length > 0 && (!ip || !isIpAllowed(ip, allowed))) return reject(403, 'ip_blocked', STAFF_ASK_MESSAGES.ipBlocked);
+  const rows = settings.agent_ids.length ? await deps.loadAgents(settings.agent_ids) : [];
+  const byId = new Map(rows.map((a) => [a.id.toLowerCase(), a]));
+  const agents = settings.agent_ids
+    .map((id) => byId.get(id.toLowerCase()) ?? null)
+    .filter((a): a is StaffAgent => !!a && isStaffAgentChoice(a, org.id));
+  if (agents.length === 0) return reject(503, 'no_agent', STAFF_ASK_MESSAGES.noAgent);
+  return { ok: true, org, settings, agents };
+}
+
+/** 화면 설정(GET) — 비서 이름·설명만 */
+export function loadStaffConfig(access: StaffAccess): StaffConfig {
+  return {
+    orgName: access.org.name,
+    logoUrl: access.org.logo_url ? `/api/branding/logo?org=${access.org.id}` : null,
+    themeColor: access.org.theme_color,
+    agents: access.agents.map((a) => ({ id: a.id, name: a.name, description: a.description ?? null })),
+  };
+}
+
+/** 화면으로 보낼 근거 조각 — 유사도 등 내부 값은 빼고 근거 창이 쓰는 칸만 */
+export function toStaffChunk(c: RetrievedChunk): StaffChunk {
+  return {
+    documentId: c.documentId,
+    documentTitle: c.documentTitle,
+    chunkIndex: c.chunkIndex,
+    ...(typeof c.n === 'number' ? { n: c.n } : {}),
+    text: c.text ?? '',
+    similarity: 0,
+    page: c.page ?? null,
+    cellRange: c.cellRange ?? null,
+    section: c.section ?? null,
+    ...(c.scope === 'common' ? { scope: 'common' as const } : {}),
+    ...(typeof c.editionYear === 'number' ? { editionYear: c.editionYear } : {}),
+    ...(typeof c.effectiveFrom === 'string' ? { effectiveFrom: c.effectiveFrom } : {}),
+  };
+}
+
+/** 질문 하나 — 거절이면 상태 코드와 안내, 아니면 흘려 보낼 이벤트 열 */
+export async function askStaff(
+  input: { key: unknown; ip: string | null; agentId: unknown; question: unknown; previousQuestion?: unknown },
+  deps: StaffAskDeps,
+): Promise<StaffRejection | { ok: true; events: AsyncGenerator<StaffAskEvent> }> {
+  const question = typeof input.question === 'string' ? input.question.normalize('NFC').trim() : '';
+  if (!question || question.length > STAFF_ASK_QUESTION_MAX) return reject(400, 'bad_question', STAFF_ASK_MESSAGES.badQuestion);
+  const previous = typeof input.previousQuestion === 'string' ? input.previousQuestion.normalize('NFC').trim().slice(0, STAFF_ASK_QUESTION_MAX) : '';
+
+  const access = await resolveStaffAccess(input.key, input.ip, deps);
+  if (!access.ok) return access;
+  const agentId = typeof input.agentId === 'string' ? input.agentId.toLowerCase() : '';
+  const agent = access.agents.find((a) => a.id.toLowerCase() === agentId);
+  if (!agent) return reject(404, 'agent_not_found', STAFF_ASK_MESSAGES.agentNotFound);
+  const { org, settings } = access;
+  if (await deps.orgBudgetExhausted(org.id)) return reject(429, 'budget', STAFF_ASK_MESSAGES.budget);
+
+  const claim = await deps.claim(org.id, agent.id, kstDayStart(kstDay(deps.now())).toISOString(), settings.daily_cap);
+  if (claim.status !== 'ok' || !claim.id) return reject(429, 'capped', STAFF_ASK_MESSAGES.capped);
+  const logId = claim.id;
+  const finish = (patch: StaffLogPatch) => deps.finishLog(logId, patch);
+
+  try {
+    if (!(await deps.passesFilter(agent.department_id, question))) {
+      await finish({ result: 'rejected' });
+      return reject(400, 'rejected', STAFF_ASK_MESSAGES.rejected);
+    }
+    const prepared = await deps.prepare(agent.id, org.id, question, previous || undefined);
+    if (!prepared) {
+      await finish({ result: 'unavailable' });
+      return reject(503, 'unavailable', STAFF_ASK_MESSAGES.unavailable);
+    }
+    const model = await deps.resolveModel(agent.model_id, org.id);
+    return { ok: true, events: answer({ org, agent, question, prepared, model, finish }, deps) };
+  } catch (err) {
+    await finish({ result: 'unavailable' }).catch(() => {});
+    throw err;
+  }
+}
+
+async function* answer(
+  run: { org: StaffOrg; agent: StaffAgent; question: string; prepared: { chunks: RetrievedChunk[]; systemAddendum?: string }; model: string; finish: (patch: StaffLogPatch) => Promise<void> },
+  deps: StaffAskDeps,
+): AsyncGenerator<StaffAskEvent> {
+  const { org, agent, question, prepared, model, finish } = run;
+  const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, staffAskGuide(org.name), todayAddendum()]);
+  let text = '';
+  let usage: LlmUsage | null = null;
+  for await (const ev of streamGroundedAnswer({ system, question, model, maxTokens: STAFF_ASK_ANSWER_MAX_TOKENS, cutNotice: STAFF_ASK_CUT_NOTICE, stream: deps.stream })) {
+    if (ev.type === 'delta') yield ev;
+    else if (ev.type === 'end') { text = ev.text; usage = ev.usage; }
+    else {
+      await finish({ result: 'unavailable' }).catch(() => {});
+      yield { type: 'error', message: STAFF_ASK_MESSAGES.unavailable };
+      return;
+    }
+  }
+  const found = prepared.chunks.length > 0;
+  const unverified = found ? checkNumbers(text, [...numbersIn(system), ...numbersIn(question)]) : [];
+  const wrongDays = findWeekdayMismatches(text, deps.now());
+  const weekdayNote = wrongDays.length ? weekdayCheckNote(wrongDays, '직접 확인하세요') : null;
+  if (usage) await deps.logUsage(agent.department_id, agent.id, usage);
+  await finish({ result: found ? 'answered' : 'no_source', input_tokens: usage?.input_tokens ?? 0, output_tokens: usage?.output_tokens ?? 0 });
+  yield { type: 'done', found, chunks: prepared.chunks.map(toStaffChunk), unverified, weekdayNote };
+}

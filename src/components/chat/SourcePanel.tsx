@@ -5,10 +5,21 @@ import SourceTextViewer from './SourceTextViewer';
 import type { RetrievedChunk } from '@/lib/db';
 import { sourceLocationLabel, sourceTitleLabel, sourceNumber, sourceOriginalHref, sourceTextHref } from './source-label';
 
+/**
+ * 원본·원문을 로그인 대신 다른 자격으로 여는 창(직원 바로 묻기 0143)이 주는 길 — 주지 않으면 대화 화면 그대로
+ * (`/api/documents/{id}/original` 링크·`…/text`).
+ */
+export type SourceDocAccess = {
+  canOpenOriginal(source: RetrievedChunk): boolean;
+  openOriginal(source: RetrievedChunk): void;
+  textRequest(source: RetrievedChunk): { href: string; init?: RequestInit } | null;
+};
+
 interface SourcePanelProps {
   /** 연 근거. null이면 닫혀 있다 */
   source: RetrievedChunk | null;
   onClose: () => void;
+  docAccess?: SourceDocAccess;
 }
 
 /**
@@ -16,7 +27,7 @@ interface SourcePanelProps {
  * 출처 칩이나 답변 속 `[n]`을 누르면 그 근거의 문서 이름·쪽·절·원문을 보인다.
  * × · 바깥 누르기 · Esc로 닫는다. 원문은 NODA 근거 묶음의 그 번호 글이다(옛 메시지는 원문이 없다).
  */
-export default function SourcePanel({ source, onClose }: SourcePanelProps) {
+export default function SourcePanel({ source, onClose, docAccess }: SourcePanelProps) {
   const open = source !== null;
 
   useEffect(() => {
@@ -30,8 +41,10 @@ export default function SourcePanel({ source, onClose }: SourcePanelProps) {
 
   const title = source ? sourceTitleLabel(source) : '';
   const text = source?.text?.trim() ?? '';
-  const originalHref = source ? sourceOriginalHref(source) : null;
-  const textHref = source ? sourceTextHref(source) : null;
+  const originalHref = source && !docAccess ? sourceOriginalHref(source) : null;
+  const canOpenOriginal = !!source && (docAccess ? docAccess.canOpenOriginal(source) : !!originalHref);
+  const plainTextHref = source && !docAccess ? sourceTextHref(source) : null;
+  const textRequest = source ? (docAccess ? docAccess.textRequest(source) : plainTextHref ? { href: plainTextHref } : null) : null;
   const [viewing, setViewing] = useState(false);
   // 다른 근거를 열거나 창을 닫으면 원문 보기도 닫는다
   useEffect(() => { setViewing(false); }, [source]);
@@ -103,13 +116,22 @@ export default function SourcePanel({ source, onClose }: SourcePanelProps) {
             </div>
 
             <div className="px-5 py-3 border-t border-slate-100 space-y-2">
-              {textHref && text && (
+              {textRequest && text && (
                 <button
                   type="button"
                   onClick={() => setViewing(true)}
                   className="mr-2 inline-flex items-center gap-1.5 rounded-lg border border-ws-accent/30 px-3 py-1.5 text-xs font-semibold text-ws-accent hover:bg-ws-accent/5"
                 >
                   원문에서 보기
+                </button>
+              )}
+              {docAccess && source && canOpenOriginal && (
+                <button
+                  type="button"
+                  onClick={() => docAccess.openOriginal(source)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-ws-accent/30 px-3 py-1.5 text-xs font-semibold text-ws-accent hover:bg-ws-accent/5"
+                >
+                  {hasPage ? `원본에서 p.${source.page} 열기` : '원본 열기'}
                 </button>
               )}
               {originalHref && (
@@ -124,14 +146,14 @@ export default function SourcePanel({ source, onClose }: SourcePanelProps) {
               )}
               <p className="text-[11px] text-slate-400">
                 AI가 이 근거를 보고 답했습니다. 중요한 내용은 원문 문서에서 다시 확인하세요.
-                {originalHref ? ' PDF는 그 쪽으로 열리고, 다른 형식은 원본 파일을 내려받습니다.' : ''}
+                {canOpenOriginal ? ' PDF는 그 쪽으로 열리고, 다른 형식은 원본 파일을 내려받습니다.' : ''}
               </p>
             </div>
           </>
         )}
       </aside>
-      {viewing && source && textHref && (
-        <SourceTextViewer href={textHref} title={title} passage={text} onClose={() => setViewing(false)} />
+      {viewing && source && textRequest && (
+        <SourceTextViewer href={textRequest.href} init={textRequest.init} title={title} passage={text} onClose={() => setViewing(false)} />
       )}
     </>
   );

@@ -215,6 +215,14 @@ export async function middleware(req: NextRequest) {
   // ── 시민 상담 창(0136) — 시민이 로그인 없이 쓴다. 로그인·기관 접속 허용 IP·세션 검사를 하지 않고(점검 모드는 위에서 이미 걸림),
   // 화면은 그 기관이 허용한 홈페이지에서만 넣을 수 있게 frame-ancestors를 건다(vercel.json의 X-Frame-Options DENY는 /ask 밖에만)
   if (pathname === '/api/ask' || pathname.startsWith('/api/ask/')) return NextResponse.next();
+  // ── 직원 바로 묻기 링크(0143) — 그룹웨어 링크로 들어온 직원이 로그인 없이 쓴다. 자격(열쇠·기관 접속 허용 IP)은 라우트가 본다.
+  // 열쇠는 주소 조각(#k=)에 있어 서버로 오지 않고, 화면이 머리글로 보낸다 — 화면 응답은 Referer를 싣지 않게
+  if (pathname === '/api/staff' || pathname.startsWith('/api/staff/')) return NextResponse.next();
+  if (pathname === '/staff' || pathname === '/staff/') {
+    const res = NextResponse.next();
+    res.headers.set('Referrer-Policy', 'no-referrer');
+    return res;
+  }
   const askPage = /^\/ask\/([^/]+)\/?$/.exec(pathname);
   if (askPage) {
     const res = NextResponse.next();

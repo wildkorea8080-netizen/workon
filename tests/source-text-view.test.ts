@@ -133,8 +133,8 @@ describe('화면', () => {
     expect(sourceTextHref({ documentId: ID, scope: 'common' })).toBe(`/api/common-documents/${ID}/text`);
     expect(sourceTextHref({ documentId: 'x' })).toBeNull();
     const panel = readFileSync('src/components/chat/SourcePanel.tsx', 'utf8');
-    expect(panel).toContain('{textHref && text && (');
-    expect(panel).toContain('<SourceTextViewer href={textHref} title={title} passage={text}');
+    expect(panel).toContain('{textRequest && text && (');
+    expect(panel).toContain('<SourceTextViewer href={textRequest.href} init={textRequest.init} title={title} passage={text}');
     const html = renderToStaticMarkup(createElement(SourceTextViewer, { href: '/x', title: '규정', passage: 'p', onClose: () => {} }));
     expect(html).toContain('원문을 읽는 중');
     expect(html).toContain('aria-label="원문에서 보기"');
