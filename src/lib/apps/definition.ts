@@ -75,7 +75,7 @@ const REFINE_DONE = /^(없음|없습니다|충분(함|합니다)?|더\s*찾을\s
  */
 export function dropCutLine(text: string, stopReason: string | null | undefined): string {
   if (stopReason !== 'max_tokens') return text;
-  const i = text.replace(/\s+$/, '').lastIndexOf('\n');
+  const i = text.trimEnd().lastIndexOf('\n');
   return i < 0 ? '' : text.slice(0, i);
 }
 

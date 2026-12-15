@@ -224,3 +224,13 @@ export function buildTable(
   if (truncated) table.truncated = truncated;
   return table;
 }
+
+/** 본문에 넣을 마크다운 표(HWP·HWPX 본문과 같은 꼴 — 첫 행 아래 구분 줄, 병합된 나머지 칸은 빈칸). 워드 본문·스캔 PDF 본문이 쓴다 */
+export function gridMarkdown(cells: readonly (readonly (string | number | null)[])[]): string {
+  if (cells.length === 0 || cells[0].length === 0) return '';
+  const esc = (v: string | number | null) => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+  const toRow = (r: readonly (string | number | null)[]) => `| ${r.map(esc).join(' | ')} |`;
+  const lines = [toRow(cells[0]), `|${' --- |'.repeat(cells[0].length)}`];
+  for (let r = 1; r < cells.length; r += 1) lines.push(toRow(cells[r]));
+  return lines.join('\n');
+}

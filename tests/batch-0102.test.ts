@@ -82,8 +82,8 @@ describe('연결(원본)', () => {
   const mw = readFileSync('src/middleware.ts', 'utf8');
   it('미들웨어는 공개 키로 DB를 읽지 않는다', () => {
     expect(mw).not.toContain('NEXT_PUBLIC_SUPABASE_ANON_KEY');
-    expect(mw).toContain('readMaintenance(restConfig(), fetch)');
-    expect(mw).toContain('readIpPolicy(restConfig(), fetch)');
+    expect(mw).toContain('readMaintenance(restConfig(), dbFetch)');
+    expect(mw).toContain('readIpPolicy(restConfig(), dbFetch)');
   });
   it('슈퍼관리자 화면·API·점검 모드 통과 모두 계정 상태를 본다', () => {
     expect(mw).toContain('const isSuperAdmin = superToken ? await superTokenActive(superToken) : false;');

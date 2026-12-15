@@ -6,6 +6,7 @@ import { readJsonObject, BAD_BODY_MESSAGE } from '@/lib/request-body';
 import { askPublic } from '@/lib/public-ask/service';
 import { publicAskDeps } from '@/lib/public-ask/deps';
 import { PUBLIC_ASK_MESSAGES } from '@/lib/public-ask/spec';
+import { publicAskSse } from '@/lib/public-ask/sse';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -41,17 +42,6 @@ export async function POST(request: NextRequest) {
   }
   if (!result.ok) return jsonError(result.message, result.status, result.code);
   const events = result.events;
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      try {
-        for await (const ev of events) controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
-      } catch {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: 'error', message: PUBLIC_ASK_MESSAGES.unavailable })}\n\n`));
-      } finally {
-        controller.close();
-      }
-    },
-  });
+  const stream = publicAskSse(events);
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform' } });
 }

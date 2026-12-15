@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { IS_PRODUCTION, SUPABASE_ANON_KEY, SUPABASE_URL } from '@/lib/config';
 import { BAD_BODY_MESSAGE, readJsonObject } from '@/lib/request-body';
 import { createClient } from '@supabase/supabase-js';
+import { timedFetch, supabaseTimeout } from '@/lib/timed-fetch';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { signSuperJWT, SUPER_COOKIE_NAME } from '@/lib/super-auth';
 import { logAccess } from '@/lib/logger';
@@ -40,6 +41,7 @@ export async function POST(request: NextRequest) {
     const supabaseAnonKey = SUPABASE_ANON_KEY;
     const authClient = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false },
+      global: { fetch: timedFetch(supabaseTimeout) },
     });
 
     const { data: authData, error: authError } = await authClient.auth.signInWithPassword({

@@ -108,7 +108,7 @@ export function parseRagEvalSet(text: string): { ok: true; rows: RagEvalRow[] } 
   if (text.length > 200_000) return { ok: false, errors: ['평가 세트가 너무 깁니다.'] };
   const delimiter = text.split(/\r?\n/).some((l) => l.includes('\t')) ? '\t' : ',';
   // 앞을 다듬으면 첫 줄의 빈 첫 칸(탭)이 사라진다 — 끝만 다듬고, 빈 줄은 줄 번호가 밀리지 않게 직접 건너뛴다
-  const parsed = Papa.parse<string[]>(text.replace(/\s+$/, ''), { delimiter, skipEmptyLines: false });
+  const parsed = Papa.parse<string[]>(text.trimEnd(), { delimiter, skipEmptyLines: false });
   const errors: string[] = [];
   const rows: RagEvalRow[] = [];
   let first = true;

@@ -106,7 +106,7 @@ describe('미들웨어 — 비밀번호를 바꾼 때보다 앞서 받은 슈퍼
   });
   it('미들웨어가 슈퍼관리자 토큰에 iat를 넘긴다', () => {
     const s = readFileSync('src/middleware.ts', 'utf8');
-    expect(s).toContain('readSuperAdminState(restConfig(), sub, fetch), Date.now(), superTokenIat(token))');
+    expect(s).toContain('readSuperAdminState(restConfig(), sub, dbFetch), Date.now(), superTokenIat(token))');
   });
 });
 

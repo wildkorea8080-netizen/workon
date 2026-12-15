@@ -1,5 +1,5 @@
 import type { NodaParsedDocument, NodaParsedTable } from '@/lib/noda';
-import { buildTable } from './header';
+import { buildTable, gridMarkdown } from './header';
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS } from './limits';
 import { truncationWarnings } from './tables-hwpx';
 import type { Cell, ExtractedTable, TableMerge } from './types';
@@ -160,5 +160,8 @@ export function parsedToExtract(doc: NodaParsedDocument): {
     if (grid.unmerged) warnings.push(`${title}: 겹친 병합 ${n(grid.unmerged)}개를 풀었습니다`);
   }
 
-  return { text: lines.join('\n'), tables, pages: isCount(doc.pages) ? doc.pages : 0, warnings };
+  // NODA는 표가 글 사이 어디에 있었는지 알려 주지 않는다 — 표를 글 뒤에 마크다운으로 잇는다(2026-12-14 실제 스캔 PDF로 찾음:
+  // 표만 있는 쪽은 본문이 빈 글이라 첨부 본문을 읽는 모델이 아무것도 보지 못했다)
+  const parts = [lines.join('\n'), ...tables.map((t) => `## ${t.title}\n${gridMarkdown(t.cells)}`)].filter((p) => p.trim() !== '');
+  return { text: parts.join('\n\n'), tables, pages: isCount(doc.pages) ? doc.pages : 0, warnings };
 }

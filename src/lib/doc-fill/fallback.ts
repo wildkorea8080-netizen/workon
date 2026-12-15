@@ -1,5 +1,5 @@
 import mammoth from 'mammoth';
-import { extractTextFromHwp } from '../hwp';
+import { HwpTooBigError, extractTextFromHwp } from '../hwp';
 import { numberedHeadingLevel } from './slots';
 import { fillHwpx } from './hwpx';
 import { DocFillError } from './errors';
@@ -20,6 +20,7 @@ async function bodyText(bytes: Buffer, format: 'hwpx' | 'docx' | 'hwp'): Promise
     }
     return await extractTextFromHwp(bytes, format === 'hwp' ? 'template.hwp' : 'template.hwpx');
   } catch (error) {
+    if (error instanceof HwpTooBigError) throw new DocFillError(error.message);
     // 사용자에게는 같은 문구만 보이지만, 원인은 운영자가 볼 수 있게 남긴다
     console.warn('[doc-fill] 대체 목차 읽기 실패', error);
     throw new DocFillError(READ_FAIL);

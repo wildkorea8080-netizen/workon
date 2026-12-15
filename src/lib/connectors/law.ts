@@ -359,7 +359,7 @@ export function lawAppendices(law: any): LawAppendix[] {
       const no = Number(u['별표번호']);
       const branch = Number(u['별표가지번호'] ?? 0);
       const label = `별표 ${no}${branch ? `의${branch}` : ''}`;
-      const raw = lawText(u['별표내용']).split('\n').map((l) => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+      const raw = lawText(u['별표내용']).split('\n').map((l) => l.trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim();
       const text = raw.length > APPENDIX_MAX ? `${raw.slice(0, APPENDIX_MAX)}\n[별표가 길어 앞 ${APPENDIX_MAX}자만 실었습니다]` : raw;
       return { key: `${no}-${branch}`, label, text: `[${label}] ${String(u['별표제목'] ?? '').trim()}\n${text}` };
     })

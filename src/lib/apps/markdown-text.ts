@@ -54,7 +54,7 @@ export function markdownToDocumentBlocks(markdown: string): DocumentBlock[] {
   const raw = markdown.replace(/\r\n?/g, '\n').split('\n');
   const out: (string | DocumentTable)[] = [];
   for (let i = 0; i < raw.length; i++) {
-    let line = raw[i].replace(/\s+$/, '');
+    let line = raw[i].trimEnd();
     if (/^\s*(`{3,}|~{3,})/.test(line)) continue;
     if (line.includes('|') && !isSeparator(line) && i + 1 < raw.length && isSeparator(raw[i + 1])) {
       const table: DocumentTable = { kind: 'table', header: cellsOf(line), rows: [], align: alignsOf(raw[i + 1]) };

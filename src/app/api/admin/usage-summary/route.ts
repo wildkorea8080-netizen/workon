@@ -1,3 +1,4 @@
+import { kstDay } from '@/lib/kst-time';
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerAuthSession, isAdminSession } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
@@ -148,7 +149,8 @@ export async function GET(request: NextRequest) {
         );
       }),
     ];
-    const period = `${from.toISOString().slice(0, 10)}_${to.toISOString().slice(0, 10)}`;
+    // 파일 이름의 기간도 한국 날짜로(2026-12-14 — UTC로 자르면 시작일이 하루 앞으로 찍혔다)
+    const period = `${kstDay(from)}_${kstDay(to)}`;
     const filename = `이용통계_${axisLabel}_${period}.csv`;
 
     // Excel이 한글을 깨뜨리지 않도록 UTF-8 BOM을 붙인다

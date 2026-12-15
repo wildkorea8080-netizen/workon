@@ -56,6 +56,9 @@ async function reportMailFailure(status: number | null, error: string): Promise<
   });
 }
 
+/** 메일 한 통을 보내는 데 기다리는 최대 시간 */
+export const MAIL_TIMEOUT_MS = 10_000;
+
 async function sendMail(to: string, subject: string, html: string): Promise<MailResult> {
   if (!isMailConfigured()) {
     return { sent: false, reason: 'not_configured' };
@@ -69,6 +72,8 @@ async function sendMail(to: string, subject: string, html: string): Promise<Mail
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ from: MAIL_FROM, to: [to], subject, html }),
+      // 메일 서비스가 답하지 않아도 초대·알림 요청이 함수 시간 제한까지 묶이지 않게(2026-12-15 — 바깥 호출 중 여기만 시간 제한이 없었다)
+      signal: AbortSignal.timeout(MAIL_TIMEOUT_MS),
     });
 
     if (!response.ok) {

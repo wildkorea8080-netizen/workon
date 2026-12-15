@@ -52,7 +52,10 @@ describe('actual report template packaging', () => {
     const bytes = await buildAppResultHwpx(template, { name: '안내문 앱', version: 1, content, createdAt: '시험 시각', references: {} });
     const text = await extractTextFromHwp(bytes, 'result.hwpx');
     for (const kept of ['개강식 안내문 — 초안', '참석 안내', '- 다과비: 1인당 8,000원 → [확인 필요]', '※ 초안입니다.']) expect(text).toContain(kept);
-    for (const marker of ['**', '## ', '---', '> ※']) expect(text).not.toContain(marker);
+    // 본문 읽기는 진짜 표를 마크다운 표('| --- |')로 내므로(2026-12-14) 표 줄은 빼고 남은 마크다운 기호를 본다
+    const prose = text.split('\n').filter((l) => !l.startsWith('|')).join('\n');
+    expect(text).toContain('| 구분 | 인원 |');
+    for (const marker of ['**', '## ', '---', '> ※']) expect(prose).not.toContain(marker);
     expect((await readHwpxTables(bytes)).tables.map(t => t.cells)).toEqual([[['구분', '인원'], ['강사', '2명']]]);
     expect((await checkPackage(bytes, { format: 'hwpx' })).valid).toBe(true);
   });

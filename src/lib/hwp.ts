@@ -16,11 +16,14 @@
 
 import * as CFB from 'cfb';
 import { inflate, inflateRaw } from 'pako';
+import { inflateRawSync, inflateSync } from 'node:zlib';
+import { unpackedTooBigMessage } from './zip-guard';
 import JSZip from 'jszip';
 import { XMLParser } from 'fast-xml-parser';
 import type { TableMerge } from '@/lib/attachments/types';
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS } from '@/lib/attachments/limits';
 import { captionAbove } from '@/lib/attachments/header';
+import { stripLineEndBlanks } from './text-trim';
 
 // ── HWP 5.0 레코드 태그 ──────────────────────────────────────
 // 참고: 한글과컴퓨터 「한/글 문서 파일 형식」 공개 문서
@@ -278,15 +281,21 @@ function renderTable(ctrlHeader: HwpRecord): string {
     text: renderChildren(content).replace(/\s+/g, ' ').trim(),
   }));
 
-  if (cells.length === 0) return '';
+  return cellsMarkdown(cells, rowCount, colCount);
+}
 
-  // 병합된 셀은 차지하는 자리를 모두 채워 열이 밀리지 않게 한다
+/**
+ * 칸 목록을 마크다운 표로 — HWP 5.0과 HWPX 본문이 함께 쓴다(2026-12-14부터 HWPX도 표를 마크다운으로 — 예전엔 칸 글이 한 줄씩 흩어져
+ * 모델이 어느 열의 값인지 잃었다). 병합된 칸은 시작 칸에만 글, 나머지는 비워 열이 밀리지 않게 한다.
+ */
+function cellsMarkdown(cells: TableCell[], rowCount: number, colCount: number): string {
+  if (cells.length === 0) return '';
   const grid: string[][] = Array.from({ length: rowCount }, () =>
     Array.from({ length: colCount }, () => '')
   );
   for (const cell of cells) {
-    for (let r = cell.row; r < Math.min(cell.row + cell.rowSpan, rowCount); r++) {
-      for (let c = cell.col; c < Math.min(cell.col + cell.colSpan, colCount); c++) {
+    for (let r = Math.max(cell.row, 0); r < Math.min(cell.row + cell.rowSpan, rowCount); r++) {
+      for (let c = Math.max(cell.col, 0); c < Math.min(cell.col + cell.colSpan, colCount); c++) {
         // 병합된 나머지 칸은 비워 두고 시작 칸에만 내용을 넣는다
         grid[r][c] = r === cell.row && c === cell.col ? cell.text : '';
       }
@@ -327,9 +336,38 @@ function renderChildren(records: HwpRecord[]): string {
   return parts.join('\n');
 }
 
+/**
+ * 본문 구역을 모두 푼 크기 상한. 압축은 수백 배로 부풀 수 있어(작은 HWP가 수 GB로 풀려 서버가 죽는다)
+ * 라이브러리(pako)로 풀기 전에 상한을 건 zlib로 먼저 풀어 본다 — 상한을 넘을 때만 막고, 그 밖의 결과는 예전처럼 pako가 정한다.
+ */
+export const HWP_MAX_BODY_BYTES = 16 * 1024 * 1024;
+
+/** 본문이 상한보다 크게 풀린다 — 첨부 읽기·양식이 이 문구를 그대로 보인다 */
+export class HwpTooBigError extends Error {
+  constructor() {
+    super(unpackedTooBigMessage());
+    this.name = 'HwpTooBigError';
+  }
+}
+
+function exceedsLimit(raw: Uint8Array, limit: number): boolean {
+  const tryInflate = (fn: typeof inflateRawSync): boolean | null => {
+    try {
+      fn(raw, { maxOutputLength: Math.max(limit, 1) });
+      return false;
+    } catch (err) {
+      return (err as { code?: string })?.code === 'ERR_BUFFER_TOO_LARGE' ? true : null;
+    }
+  };
+  const asRaw = tryInflate(inflateRawSync);
+  if (asRaw !== null) return asRaw;
+  return tryInflate(inflateSync) === true;
+}
+
 /** 압축된 스트림이면 풀고, 아니면 그대로 반환 */
-function maybeInflate(raw: Uint8Array, compressed: boolean): Uint8Array {
+function maybeInflate(raw: Uint8Array, compressed: boolean, limit = HWP_MAX_BODY_BYTES): Uint8Array {
   if (!compressed) return raw;
+  if (exceedsLimit(raw, limit)) throw new HwpTooBigError();
   try {
     // HWP는 zlib 헤더 없는 raw deflate로 저장한다
     return inflateRaw(raw);
@@ -380,11 +418,17 @@ function readBodySections(buffer: Buffer): {
 
   const out: { index: number; data: Uint8Array }[] = [];
   const skipped: number[] = [];
+  let used = 0;
   for (const section of sections) {
     const raw = Uint8Array.from(section.content as ArrayLike<number>);
     try {
-      out.push({ index: n(section.name), data: maybeInflate(raw, compressed) });
+      const data = maybeInflate(raw, compressed, HWP_MAX_BODY_BYTES - used);
+      used += data.length;
+      if (used > HWP_MAX_BODY_BYTES) throw new HwpTooBigError();
+      out.push({ index: n(section.name), data });
     } catch (err: any) {
+      // 너무 크게 풀리는 문서는 건너뛰지 않고 읽기를 멈춘다(나머지 구역도 같을 수 있다)
+      if (err instanceof HwpTooBigError) throw err;
       // 한 섹션이 깨져도 나머지는 살린다
       console.warn(`[hwp] ${section.name} 압축 해제 실패, 건너뜀:`, err?.message);
       skipped.push(n(section.name));
@@ -554,6 +598,16 @@ function collectHwpxText(node: unknown, out: string[]): void {
   for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
     if (key.startsWith('@_')) continue; // 속성은 본문이 아니다
 
+    // 표는 HWP 5.0처럼 마크다운 표로 — 칸 글을 한 줄씩 늘어놓으면 어느 열의 값인지 잃는다
+    if (key === 'hp:tbl') {
+      for (const tbl of Array.isArray(value) ? value : [value]) {
+        const md = renderHwpxTable(tbl);
+        if (md === null) collectHwpxText(tbl, out);
+        else if (md) out.push(`\n${md}\n`);
+      }
+      continue;
+    }
+
     // 문단 경계마다 줄바꿈을 넣어 문맥이 뭉개지지 않게 한다
     if (key === 'hp:p' || key === 'p') {
       const items = Array.isArray(value) ? value : [value];
@@ -566,6 +620,44 @@ function collectHwpxText(node: unknown, out: string[]): void {
 
     collectHwpxText(value, out);
   }
+}
+
+/**
+ * HWPX 표(hp:tbl) 하나를 마크다운으로. 칸 자리는 hp:cellAddr, 병합은 hp:cellSpan, 크기는 rowCnt·colCnt.
+ * 크기가 비상식적이거나 읽을 수 없으면 null — 부르는 쪽이 예전처럼 칸 글을 이어 붙인다(HWP 5.0 renderTable과 같은 판정).
+ */
+function renderHwpxTable(tbl: unknown): string | null {
+  if (tbl == null || typeof tbl !== 'object') return null;
+  const t = tbl as Record<string, unknown>;
+  const rowCount = Number(t['@_rowCnt']);
+  const colCount = Number(t['@_colCnt']);
+  if (!Number.isInteger(rowCount) || !Number.isInteger(colCount)) return null;
+  if (rowCount <= 0 || colCount <= 0 || rowCount > 500 || colCount > 100) return null;
+  const list = (v: unknown): Record<string, unknown>[] =>
+    (Array.isArray(v) ? v : v == null ? [] : [v]).filter((x): x is Record<string, unknown> => !!x && typeof x === 'object');
+  const cells: TableCell[] = [];
+  for (const tr of list(t['hp:tr'])) {
+    for (const tc of list(tr['hp:tc'])) {
+      const addr = list(tc['hp:cellAddr'])[0] ?? {};
+      const span = list(tc['hp:cellSpan'])[0] ?? {};
+      const row = Number(addr['@_rowAddr']);
+      const col = Number(addr['@_colAddr']);
+      if (!Number.isInteger(row) || !Number.isInteger(col)) return null;
+      const rowSpan = Number(span['@_rowSpan']);
+      const colSpan = Number(span['@_colSpan']);
+      const out: string[] = [];
+      collectHwpxText(tc['hp:subList'], out);
+      cells.push({
+        row,
+        col,
+        rowSpan: Number.isInteger(rowSpan) && rowSpan > 0 ? rowSpan : 1,
+        colSpan: Number.isInteger(colSpan) && colSpan > 0 ? colSpan : 1,
+        // 칸 안의 줄바꿈은 표 한 칸에 들어가야 하므로 공백으로
+        text: out.join('').replace(/\s+/g, ' ').trim(),
+      });
+    }
+  }
+  return cellsMarkdown(cells, rowCount, colCount);
 }
 
 async function extractHwpx(buffer: Buffer): Promise<string> {
@@ -648,7 +740,7 @@ function normalize(text: string): string {
   return withoutPua
     .replace(/\r\n/g, '\n')
     .split('\n')
-    .map((line) => line.replace(/[ \t]+$/, ''))
+    .map((line) => stripLineEndBlanks(line))
     // 빈 줄이 연속되면 하나로 — 원문 레이아웃상 빈 문단이 많다
     .filter((line, index, lines) => line.trim() !== '' || lines[index - 1]?.trim() !== '')
     .join('\n')

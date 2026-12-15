@@ -124,7 +124,8 @@ describe('readAttachment', () => {
       expect(parseScanned.mock.calls[0][1]).toBe('a.pdf');
       expect(ex.kind).toBe('document');
       expect(ex.pages).toBe(3);
-      expect(ex.text).toBe('예산 집행 현황');
+      // 표는 글 뒤에 마크다운으로(2026-12-14 — 표만 있는 스캔은 본문이 비었다)
+      expect(ex.text).toBe('예산 집행 현황\n\n## 표 1\n| 구분 | 예산 |\n| --- | --- |\n|  | 100 |');
       expect(ex.tables).toHaveLength(1);
       expect(ex.tables[0].cells).toEqual([
         ['구분', '예산'],

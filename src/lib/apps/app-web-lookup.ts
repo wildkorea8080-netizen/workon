@@ -13,6 +13,7 @@ import { friendlyLlmMessage } from '@/lib/llm/errors';
 import { getModel } from '@/lib/models';
 import { APP_WEB_LOOKUP_MAX_USES } from './definition';
 import { APP_LOOKUP_SOURCES_MAX, type AppStepSource, type AppWebSearchRunner } from './pipeline';
+import { trailingNewlines } from '@/lib/text-trim';
 
 export { APP_WEB_LOOKUP_MAX_USES };
 /** 간추린 답의 길이 — 단계 결과 상한(6,000자)에 맞춘다 */
@@ -93,7 +94,7 @@ export function appWebSearchRunner(args: AppWebLookupArgs): AppWebSearchRunner {
         })) {
           if (event.type === 'text') {
             // 검색 앞 글('검색해 보겠습니다.')과 뒤 글이 붙지 않게 문단을 띄운다(2026-12-14 — 대화 실행기와 같은 규칙)
-            if (afterTool && text.trim() && !/\n\s*\n\s*$/.test(text)) text += /\n\s*$/.test(text) ? '\n' : '\n\n';
+            if (afterTool && text.trim() && trailingNewlines(text) < 2) text += trailingNewlines(text) === 1 ? '\n' : '\n\n';
             afterTool = false;
             text += event.text;
           } else if (event.type === 'server_tool_use') afterTool = true;

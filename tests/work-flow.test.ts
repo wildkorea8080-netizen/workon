@@ -493,6 +493,22 @@ describe.skipIf(!url)('업무 흐름 통합(실제 Postgres·실제 HWPX)', () =
     expect(await svc.artifactDownloadUrl(ctx, a.actor, d.currentArtifacts[0].id)).toMatch(/^local:\/\//);
   });
 
+  it('A30 — 기관이 새 작업을 끈 뒤에도 만든 작업은 읽고 내려받는다(다시 만들기·AI 수정만 막힘)', async () => {
+    const task = await generated();
+    await pool.query('UPDATE work_org_settings SET new_tasks_enabled = false WHERE organization_id = $1', [a.orgId]);
+    try {
+      const d = await svc.getTaskDetail(ctx, a.actor, task.id);
+      expect(d.currentArtifacts).toHaveLength(1);
+      expect(await svc.artifactDownloadUrl(ctx, a.actor, d.currentArtifacts[0].id)).toMatch(/^local:\/\//);
+      expect((await svc.listTasks(ctx, a.actor, {})).items.some((t: { id: string }) => t.id === task.id)).toBe(true);
+      const base = 1; // 초안을 한 번 만든 판
+      await expect(svc.requestGenerate(ctx, a.actor, task.id, { baseVersion: base, idempotencyKey: key() })).rejects.toMatchObject({ code: 'FEATURE_DISABLED' });
+      await expect(newTask()).rejects.toMatchObject({ code: 'FEATURE_DISABLED' });
+    } finally {
+      await pool.query('UPDATE work_org_settings SET new_tasks_enabled = true WHERE organization_id = $1', [a.orgId]);
+    }
+  });
+
   it('실패 뒤에도 입력·판은 남고, 취소는 대기 중이면 바로·실행 중이면 요청만', async () => {
     const task = await newTask();
     const r = await svc.requestGenerate(ctx, a.actor, task.id, { baseVersion: 0, idempotencyKey: key() });

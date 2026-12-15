@@ -2,6 +2,7 @@ import Papa from 'papaparse';
 import { MAX_TABLE_COLS, MAX_TABLE_ROWS } from './limits';
 import { buildTable, captionAbove, detectHeader, isNumericText } from './header';
 import type { Cell, ExtractedTable, TableMerge } from './types';
+import { decodeTextFile } from './text-decode';
 
 /**
  * 엑셀·CSV를 계산용 표로 읽는다.
@@ -239,8 +240,14 @@ export async function readXlsxTables(
       const out: Cell[] = [];
       let any = false;
       for (let i = 1; i < values.length; i += 1) {
-        const raw = values[i];
+        let raw = values[i];
         if (raw == null || isCopy(row.number - 1, i - 1)) continue;
+        // exceljs는 값 사본(row.values)을 만들 때 수식 결과가 0·false·빈 글이면 결과를 뺀다(2026-12-14 실제 엑셀 파일로 찾음 —
+        // 결과가 0인 합계·증감 칸이 '계산 결과가 저장돼 있지 않음'으로 비었다). 칸의 result는 그대로라 거기서 다시 읽는다
+        if (typeof raw === 'object' && ('formula' in raw || 'sharedFormula' in raw) && !('result' in raw)) {
+          const result = row.getCell(i).result;
+          if (result !== undefined) raw = { ...raw, result } as typeof raw;
+        }
         const cell = toCell(raw);
         if (cell == null) {
           // 수식 칸인데 계산 결과가 저장돼 있지 않으면 비어 보일 뿐 값이 없는 게 아니다
@@ -307,17 +314,8 @@ export async function readXlsxTables(
 }
 
 export function readCsvTables(bytes: Buffer): { tables: ExtractedTable[]; warnings: string[] } {
-  // 공공기관 CSV는 EUC-KR인 경우가 많다. UTF-8로 읽어 깨지면 다시 시도한다 (reader.ts의 텍스트 읽기와 같은 판정).
-  let text = new TextDecoder('utf-8').decode(bytes);
-  if (text.includes('�')) {
-    try {
-      text = new TextDecoder('euc-kr').decode(bytes);
-    } catch {
-      // euc-kr 디코더가 없는 런타임이면 원래 결과를 쓴다
-    }
-  }
-  // Excel이 붙이는 BOM을 떼지 않으면 첫 열 머리글에 섞인다
-  text = text.replace(/^﻿/, '');
+  // 공공기관 CSV는 EUC-KR인 경우가 많고 UTF-16도 있다 — 첨부 본문 읽기와 같은 판정(decodeTextFile, BOM도 뗀다)
+  const text = decodeTextFile(bytes);
 
   // skipEmptyLines를 쓰지 않는다 — 빈 줄 2줄이 표 경계라 빈 줄이 남아야 한다.
   const parsed = Papa.parse<string[]>(text);

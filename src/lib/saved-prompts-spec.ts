@@ -1,4 +1,6 @@
-// 자주 쓰는 문구(2026-11-29, 0138)의 꼴과 다듬기 — 화면도 쓰므로 아무것도 import하지 않는다(잎 파일)
+// 자주 쓰는 문구(2026-11-29, 0138)의 꼴과 다듬기 — 화면도 쓰므로 잎 파일(text-trim)만 가져온다
+
+import { stripLineEndBlanks } from './text-trim';
 
 export type SavedPrompt = { id: string; title: string; body: string; created_at: string };
 
@@ -17,11 +19,11 @@ export function cleanPromptTitle(value: unknown): string | null {
 /** 글 — 줄바꿈은 남기고 그 밖의 제어/보이지 않는 글자만 뺀다. 앞뒤 공백을 떼고 1~4,000자가 아니면 null */
 export function cleanPromptBody(value: unknown): string | null {
   if (typeof value !== 'string') return null;
-  const b = value.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[^\S\n]*\n/g, '\n').replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '').trim();
+  const b = stripLineEndBlanks(value.normalize('NFC').replace(/\r\n?/g, '\n'), { lineEnds: 'newline', blank: (c) => /\s/.test(c) }).replace(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, '').trim();
   return b.length >= 1 && b.length <= SAVED_PROMPT_BODY_MAX ? b : null;
 }
 
 /** 입력창에 넣기 — 비었으면 그대로, 적어 둔 글이 있으면 줄을 바꿔 뒤에 붙인다 */
 export function insertPrompt(current: string, body: string): string {
-  return current.trim() ? `${current.replace(/\s+$/, '')}\n${body}` : body;
+  return current.trim() ? `${current.trimEnd()}\n${body}` : body;
 }

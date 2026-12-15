@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { zipLimitProblem } from '../zip-guard';
 import { scanTags, unescapeXml, escapeXml, stripInvalidXmlChars, paragraphPrefix } from './xml-scan';
 import { DocFillError } from './errors';
 
@@ -74,7 +75,14 @@ export function entryMethods(zip: JSZip): Map<string, Method> {
   return out;
 }
 
+/** openHwpx가 받는 XML 합 상한 */
+export const HWPX_OPEN_MAX_XML_BYTES = 32 * 1024 * 1024;
+
 export async function openHwpx(bytes: Buffer): Promise<HwpxDoc> {
+  // 작년 파일(현행화)·표 읽기·양식이 모두 이 길로 연다 — 풀린 크기를 먼저 본다.
+  // 여기서는 본문을 글로 훑기만 해(객체로 만들지 않음) 첨부 읽기보다 넉넉히 둔다 — 작년 파일은 50MB까지 받는다
+  const zipProblem = zipLimitProblem(bytes, { maxXmlBytes: HWPX_OPEN_MAX_XML_BYTES });
+  if (zipProblem) throw new DocFillError(zipProblem);
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);

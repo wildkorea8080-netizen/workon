@@ -32,6 +32,7 @@ import { isInputOnlyRun } from '@/lib/apps/resume';
 import { checkTokenLimit } from '@/lib/usage-limit';
 import { getAllowedModelIds } from '@/lib/model-policy';
 import { STOP_POLL_MS, STOPPED_EMPTY_TEXT, watchStop } from './stop';
+import { trailingNewlines } from '@/lib/text-trim';
 
 const GENERIC_TURN_ERROR = '응답 생성 중 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.';
 
@@ -173,8 +174,10 @@ export const ANSWER_AFTER_TOOLS_NOTICE =
 /** 도구를 돈 뒤 이어지는 글 앞에 넣을 줄바꿈 — 앞 글이 없거나 이미 줄바꿈으로 끝나면 없음, 한 줄바꿈이면 하나 더(문단) */
 export function toolTextSeparator(before: string): string {
   if (!before.trim()) return '';
-  if (/\n\s*\n\s*$/.test(before)) return '';
-  return /\n\s*$/.test(before) ? '\n' : '\n\n';
+  // 끝 공백 안의 줄바꿈 수로 가른다 — 정규식 /\n\s*\n\s*$/ 은 빈 줄이 많으면 세제곱으로 느려진다(빈 줄 4,000개에 17초, 2026-12-15)
+  const n = trailingNewlines(before);
+  if (n >= 2) return '';
+  return n === 1 ? '\n' : '\n\n';
 }
 
 export const TRUNCATED_TOOL_NOTICE =

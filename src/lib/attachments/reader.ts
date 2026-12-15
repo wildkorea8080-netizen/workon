@@ -10,6 +10,11 @@ import { buildTable, isNumericText } from './header';
 import { readCsvTables, readXlsxTables } from './tables-sheet';
 import { readHwpxTables, truncationWarnings } from './tables-hwpx';
 import { SCAN_WARNING, isLikelyScanned, parsedToExtract } from './scan';
+import { joinPdfItems, type PdfTextItem } from './pdf-text';
+import { pdfLimitProblem } from './pdf-guard';
+import { readDocxHtml } from './tables-docx';
+import { decodeTextFile } from './text-decode';
+import { ZIP_MAX_XML_BYTES_HEAVY, zipLimitProblem } from '@/lib/zip-guard';
 import { NodaError, noda } from '@/lib/noda';
 import type { NodaParsedDocument } from '@/lib/noda';
 
@@ -210,8 +215,14 @@ function isZip(bytes: Buffer): boolean {
 }
 
 async function readHangul(bytes: Buffer, fileName: string): Promise<Parsed> {
-  const { extractTextFromHwp, extractHwpTables } = await import('@/lib/hwp');
-  const text = await extractTextFromHwp(bytes, fileName);
+  const { extractTextFromHwp, extractHwpTables, HwpTooBigError } = await import('@/lib/hwp');
+  let text: string;
+  try {
+    text = await extractTextFromHwp(bytes, fileName);
+  } catch (err) {
+    if (err instanceof HwpTooBigError) throw new AttachmentReadError(err.message, err);
+    throw err;
+  }
 
   // zip(PK\x03\x04)이면 HWPX, 아니면 HWP 5.0(CFB D0 CF 11 E0) — HWP 5.0 표 읽기는 CFB가 아니면 던진다
   if (isZip(bytes)) {
@@ -236,11 +247,17 @@ async function readHangul(bytes: Buffer, fileName: string): Promise<Parsed> {
 }
 
 async function readPdf(bytes: Buffer, fileName: string, deps: ReadDeps): Promise<Parsed> {
+  // 압축 스트림이 수백 MB로 풀리는 PDF는 pdf.js가 메모리를 다 쓴다 — 넘기기 전에 본다
+  const tooBig = pdfLimitProblem(bytes);
+  if (tooBig) throw new AttachmentReadError(tooBig);
   // lib 파일을 직접 부른다 — 기본 import는 테스트 파일을 실행하다 던진다
   // @ts-ignore pdf-parse/lib 경로는 타입 선언이 없다
   const mod = await import('pdf-parse/lib/pdf-parse.js');
   const pdfParse = (mod as { default?: unknown }).default ?? mod;
-  const data = await (pdfParse as (b: Buffer) => Promise<{ text?: string; numpages?: number }>)(bytes);
+  // 같은 줄의 조각을 틈에 따라 띄어 쓴다(joinPdfItems) — 기본 렌더러는 표의 이웃 칸 숫자를 붙였다
+  const pagerender = (page: { getTextContent: (o: object) => Promise<{ items: PdfTextItem[] }> }) =>
+    page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false }).then((c) => joinPdfItems(c.items));
+  const data = await (pdfParse as (b: Buffer, o: object) => Promise<{ text?: string; numpages?: number }>)(bytes, { pagerender });
   const pages = data.numpages ?? 0;
   const text = data.text ?? '';
   // 글자 층이 없으면 pdf-parse는 오류가 아니라 빈 글을 준다 — 그때만 NODA로 읽는다. 글자 층이 있으면 NODA를 부르지 않는다
@@ -280,8 +297,14 @@ async function readScannedPdf(bytes: Buffer, fileName: string, pdfPages: number,
 
 async function readDocx(bytes: Buffer): Promise<Parsed> {
   const mammoth = (await import('mammoth')).default;
-  const result = await mammoth.extractRawText({ buffer: bytes });
-  return { kind: 'document', text: result.value, tables: [] };
+  // HTML로 받아 표를 살린다(readDocxHtml) — 날 글은 표 칸을 한 줄씩 흩었다. 그림은 싣지 않는다(base64로 커진다)
+  const result = await mammoth.convertToHtml(
+    { buffer: bytes },
+    { convertImage: mammoth.images.imgElement(() => Promise.resolve({ src: '' })) }
+  );
+  const read = readDocxHtml(result.value);
+  const warnings = [...read.warnings];
+  return { kind: 'document', text: read.text, tables: capTables(read.tables, warnings), warnings };
 }
 
 async function readPptx(bytes: Buffer): Promise<Parsed> {
@@ -290,16 +313,8 @@ async function readPptx(bytes: Buffer): Promise<Parsed> {
 }
 
 function readTxt(bytes: Buffer): Parsed {
-  // 공공기관 텍스트는 EUC-KR이 흔하다. UTF-8로 읽어 깨지면 다시 시도한다 (tables-sheet.ts의 CSV 읽기와 같은 판정)
-  let text = new TextDecoder('utf-8').decode(bytes);
-  if (text.includes('�')) {
-    try {
-      text = new TextDecoder('euc-kr').decode(bytes);
-    } catch {
-      // euc-kr 디코더가 없는 런타임이면 원래 결과를 쓴다
-    }
-  }
-  return { kind: 'text', text: text.replace(/^﻿/, ''), tables: [] };
+  // 공공기관 텍스트는 EUC-KR이 흔하고, 엑셀·메모장의 유니코드 저장은 UTF-16이다(decodeTextFile — CSV 읽기와 같은 판정)
+  return { kind: 'text', text: decodeTextFile(bytes), tables: [] };
 }
 
 async function parse(bytes: Buffer, fileName: string, ext: string, deps: ReadDeps): Promise<Parsed> {
@@ -331,6 +346,9 @@ export async function readAttachment(bytes: Buffer, fileName: string, deps: Read
   if (refused) throw new AttachmentReadError(refused);
   const ext = attachmentExtension(fileName);
   if (!ext) throw new AttachmentReadError('읽을 수 없는 파일 형식입니다.');
+  // zip 꼴(엑셀·워드·파워포인트·HWPX)은 풀린 크기를 라이브러리보다 먼저 본다 — 작은 파일이 수 GB로 풀려 서버가 죽는다
+  const zipProblem = zipLimitProblem(bytes, { maxXmlBytes: ext === 'docx' || ext === 'hwpx' || ext === 'hwp' ? ZIP_MAX_XML_BYTES_HEAVY : undefined });
+  if (zipProblem) throw new AttachmentReadError(zipProblem);
 
   let parsed: Parsed;
   try {

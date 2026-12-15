@@ -1,4 +1,5 @@
 import { readHwpxMarkers, fillHwpx } from './hwpx';
+import { ZIP_MAX_XML_BYTES_HEAVY, zipLimitProblem } from '../zip-guard';
 import { readHwpxAutoSlots, fillHwpxAutoSlots } from './hwpx-auto';
 import { readDocxMarkers, fillDocx } from './docx';
 import { fallbackOutline, fillFallback } from './fallback';
@@ -71,6 +72,11 @@ function tooManySlots(count: number): ReadResult {
   };
 }
 
+/** 자리가 넘쳐 표 빈칸을 남길 때 사용자에게 알리는 이유 — 모델이 그대로 전한다 */
+export function tableCellsLeftReason(cells: number): string {
+  return `양식의 표 빈칸이 ${cells}곳이라 채울 자리 상한(${MAX_SLOTS}곳)을 넘어 표 빈칸은 비워 두고 본문 자리만 채웁니다. 표 칸도 채우려면 그 칸에 {{항목 이름}} 표시를 넣어 다시 올려 주세요.`;
+}
+
 /** 직접 채울 수 없는 양식 — 본문의 번호 제목을 목차로 읽는다. 채울 때는 표준 보고서에 담는다 */
 async function readFallback(bytes: Buffer, format: 'hwpx' | 'docx' | 'hwp', reason: string): Promise<ReadResult> {
   const outline = await fallbackOutline(bytes, format);
@@ -99,7 +105,15 @@ async function readHwpxSlots(bytes: Buffer): Promise<ReadResult> {
   }
   const auto = await readHwpxAutoSlots(bytes);
   if (auto.length === 0) return readFallback(bytes, 'hwpx', FALLBACK_REASONS.noSlots);
-  if (auto.length > MAX_SLOTS) return tooManySlots(auto.length);
+  if (auto.length > MAX_SLOTS) {
+    // 긴 빈 표(실적 목록 60행 등)로 자리가 넘치면 예전에는 문서를 아예 만들지 못했다(2026-12-14 실제 한글 양식으로 찾음).
+    // 본문 자리만으로 상한 안이면 기관 양식 그대로 본문만 채우고 표 빈칸은 사람이 채우게 남긴다. 자리 번호는 그대로(채우기가 같은 번호로 찾는다)
+    const sections = auto.filter((s) => s.kind === 'section');
+    if (sections.length > 0 && sections.length <= MAX_SLOTS) {
+      return { ok: true, format: 'hwpx', mode: 'fill', reason: tableCellsLeftReason(auto.length - sections.length), slots: sections };
+    }
+    return tooManySlots(auto.length);
+  }
   return { ok: true, format: 'hwpx', mode: 'fill', slots: auto };
 }
 
@@ -118,6 +132,9 @@ async function readDocxSlots(bytes: Buffer): Promise<ReadResult> {
 export async function readTemplate(bytes: Buffer, fileName: string): Promise<ReadResult> {
   const format = detectFormat(fileName, bytes);
   if (format === 'unknown') return { ok: false, reason: UNKNOWN_FORMAT };
+  // 올린 양식도 첨부와 같다 — 풀린 크기를 먼저 본다(작은 파일이 수 GB로 풀려 서버가 죽는다)
+  const zipProblem = zipLimitProblem(bytes, { maxXmlBytes: format === 'docx' ? ZIP_MAX_XML_BYTES_HEAVY : undefined });
+  if (zipProblem) return { ok: false, reason: zipProblem };
   try {
     if (format === 'hwp') return await readFallback(bytes, 'hwp', FALLBACK_REASONS.hwp);
     return format === 'docx' ? await readDocxSlots(bytes) : await readHwpxSlots(bytes);
@@ -175,7 +192,8 @@ export async function fillTemplate(
       extension: 'hwpx',
       mode: read.mode,
       filled: names(result.filled),
-      unfilled: names(result.unfilled),
+      // 읽기에서 뺀 자리(넘쳐서 남긴 표 빈칸)는 못 채움으로 세지 않는다
+      unfilled: names(result.unfilled.filter((id) => labelById.has(id))),
     };
   } catch (error) {
     if (error instanceof DocFillError) return { ok: false, reason: error.message };

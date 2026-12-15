@@ -2,6 +2,7 @@
 import type { Slot } from '@/lib/doc-fill';
 import { MAX_SLOT_TEXT } from '@/lib/doc-fill';
 import { WorkError, type DocumentField } from '../types';
+import { stripLineEndBlanks } from '@/lib/text-trim';
 
 /**
  * 문서 내용 모델 — 양식 자리(slot)마다 필드 하나. DB·저장소·모델을 모르는 순수 함수.
@@ -30,11 +31,12 @@ export function fieldsFromSlots(slots: Slot[], requiredLabels: readonly string[]
 
 /** 넣을 수 없는 글자(제어 문자 — 줄바꿈·탭 제외)를 빼고 줄바꿈을 맞춘다 */
 export function cleanFieldValue(value: string): string {
-  return value
+  const cleaned = value
     .replace(/\r\n?/g, '\n')
     // eslint-disable-next-line no-control-regex
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
-    .replace(/[ \t]+$/gm, '');
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+  // 줄 끝 공백 — 정규식 /[ \t]+$/gm 은 긴 공백 줄에서 제곱으로 느려진다(2026-12-15)
+  return stripLineEndBlanks(cleaned);
 }
 
 export type FieldPatch =

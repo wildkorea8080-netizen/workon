@@ -1,6 +1,7 @@
 export interface FaqSource { id: string; name: string; text: string }
 export interface FaqItem { question: string; answer: string; sourceId: string | null; quote: string; status: 'grounded' | 'needs_info' }
-const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+// 표 칸 사이 `|`는 띄어쓰기로 본다(2026-12-14 — 첨부 읽기가 표를 마크다운 표로 낸다. 두 칸에 걸친 인용이 빠지면 FAQ 실행 전체가 실패한다)
+const squash = (text: string) => text.replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
 /** 각 답변의 인용이 지정된 원자료에 실제로 있는지 확인한다. 의미 일치 검증과는 다르다. */
 export function verifyFaq(text: string, sources: FaqSource[], maxItems: number): FaqItem[] {
   if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > 8) throw new Error('FAQ count limit');

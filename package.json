@@ -4,6 +4,8 @@
   "version": "0.1.0",
   "scripts": {
     "dev": "next dev",
+    "postinstall": "node scripts/patch-deps.mjs",
+    "prebuild": "node scripts/patch-deps.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "next lint",

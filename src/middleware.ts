@@ -9,6 +9,10 @@ import {
   type SessionVerdict,
 } from '@/lib/middleware-db';
 import { frameAncestors } from '@/lib/public-ask/spec';
+import { timedFetch, MIDDLEWARE_DB_TIMEOUT_MS } from '@/lib/timed-fetch';
+
+/** 미들웨어의 DB 읽기 — 5초를 넘으면 읽기 실패로(기존 규칙대로 마지막 값·열림/닫힘), 모든 화면 요청을 붙잡지 않게(2026-12-15) */
+const dbFetch = timedFetch(MIDDLEWARE_DB_TIMEOUT_MS);
 
 const NEXTAUTH_SECRET = process.env.NEXTAUTH_SECRET ?? '';
 
@@ -24,7 +28,7 @@ async function checkMaintenance(): Promise<{ on: boolean; message: string }> {
     return { on: maintenanceCache.value, message: maintenanceCache.message };
   }
   // 서비스 키로 읽는다(2026-11-13, `middleware-db.ts`) — 공개 키로는 RLS 때문에 언제나 0행이라 점검 모드가 걸린 적이 없었다
-  const read = await readMaintenance(restConfig(), fetch);
+  const read = await readMaintenance(restConfig(), dbFetch);
   if (read.ok) maintenanceCache = { value: read.on, message: read.message, ts: Date.now() };
   return { on: read.on, message: read.message };
 }
@@ -51,7 +55,7 @@ async function allowedIpsForDepartment(departmentId: string | null): Promise<str
 // 서비스 키로 읽는다(2026-11-13, `middleware-db.ts`) — 공개 키로는 RLS 때문에 기관이 0행이라 접속 허용 IP가 걸린 적이 없었다.
 // 조회 실패는 "제한 없음"으로 떨어진다(IP 제한은 인증 위에 얹는 두 번째 층 — 부서 범위·커넥터 범위는 반대로 닫는다).
 async function loadIpPolicy(): Promise<Map<string, string[]>> {
-  return readIpPolicy(restConfig(), fetch);
+  return readIpPolicy(restConfig(), dbFetch);
 }
 
 // 슈퍼관리자 계정이 지금도 활성인가(2026-11-13) — 토큰은 24시간이라 비활성화해도 만료까지 쓰이던 공백을 닫는다
@@ -66,7 +70,7 @@ const publicAskFrameCache = new Map<string, { value: string; at: number }>();
 async function publicAskFrame(slug: string): Promise<string> {
   const hit = publicAskFrameCache.get(slug);
   if (hit && Date.now() - hit.at < 60_000) return hit.value;
-  const origins = await readPublicAskOrigins(restConfig(), slug, fetch);
+  const origins = await readPublicAskOrigins(restConfig(), slug, dbFetch);
   const value = origins === 'error' ? frameAncestors([]) : frameAncestors(origins);
   if (origins !== 'error') publicAskFrameCache.set(slug, { value, at: Date.now() });
   return value;
@@ -96,7 +100,7 @@ function endUserSession(req: NextRequest, pathname: string, verdict: SessionVerd
 async function superTokenActive(token: string): Promise<boolean> {
   if (!(await verifySuperTokenEdge(token))) return false;
   // 비밀번호를 바꾼 때보다 앞서 받은 토큰은 끝(2026-11-17 — 다른 기기의 슈퍼관리자 로그인도)
-  return superAdminActive(superStatusCache, superTokenSub(token), (sub) => readSuperAdminState(restConfig(), sub, fetch), Date.now(), superTokenIat(token));
+  return superAdminActive(superStatusCache, superTokenSub(token), (sub) => readSuperAdminState(restConfig(), sub, dbFetch), Date.now(), superTokenIat(token));
 }
 
 /**
@@ -232,8 +236,8 @@ export async function middleware(req: NextRequest) {
     // ── 직원 세션 계정 상태(2026-11-16) — 비활성·탈퇴·권한/소속이 바뀐 계정의 옛 토큰을 끝낸다.
     // 대리 접근 토큰은 들어온 슈퍼관리자도 아직 활성인지 본다(비활성화한 슈퍼관리자의 대리 접근 2시간을 끊는다).
     if (ipToken?.sub) {
-      const verdict = await userSessionVerdict(userStatusCache, ipToken, (sub) => readUserStatus(restConfig(), sub, fetch), Date.now(),
-        (departmentId) => deptSsoOnly(ssoOnlyCache, departmentId, (id) => readDeptSsoOnly(restConfig(), id, fetch)));
+      const verdict = await userSessionVerdict(userStatusCache, ipToken, (sub) => readUserStatus(restConfig(), sub, dbFetch), Date.now(),
+        (departmentId) => deptSsoOnly(ssoOnlyCache, departmentId, (id) => readDeptSsoOnly(restConfig(), id, dbFetch)));
       // 임시 비밀번호(0093) — 로그인은 살려 두고 '비밀번호 바꾸기'로만 보낸다
       if (verdict === 'must_change_password') {
         if (!allowedWhileMustChange(pathname)) {
@@ -252,7 +256,7 @@ export async function middleware(req: NextRequest) {
       } else if (verdict !== 'ok') return endUserSession(req, pathname, verdict);
       if (ipToken.isImpersonating) {
         const by = ipToken.impersonatedBy;
-        const superOk = await superAdminActive(superStatusCache, by, (sub) => readSuperAdminStatus(restConfig(), sub, fetch));
+        const superOk = await superAdminActive(superStatusCache, by, (sub) => readSuperAdminStatus(restConfig(), sub, dbFetch));
         if (!superOk) return endUserSession(req, pathname, 'impersonation');
       }
     }
