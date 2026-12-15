@@ -14,7 +14,9 @@ coverage
 # Development and research material is not runtime input.
 docs
 tests
-scripts
+# scripts 안은 빼되, 설치·빌드 때 도는 의존성 고치기(postinstall·prebuild)는 올린다
+scripts/*
+!scripts/patch-deps.mjs
 supabase
 CLAUDE.md
 AGENTS.md

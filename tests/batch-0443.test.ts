@@ -71,6 +71,11 @@ describe('pdf.js 워커가 처리한 오류를 다시 던지지 않는다', () =
     const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { scripts: Record<string, string> };
     expect(pkg.scripts.postinstall).toContain('scripts/patch-deps.mjs');
     expect(pkg.scripts.prebuild).toContain('scripts/patch-deps.mjs');
+    // Vercel이 올리지 않으면 설치가 'Cannot find module'로 멈춘다(2026-12-15 첫 Preview가 그랬다)
+    const ignore = readFileSync(join(process.cwd(), '.vercelignore'), 'utf8').split(/\r?\n/).map((l) => l.trim());
+    expect(ignore).not.toContain('scripts');
+    expect(ignore).not.toContain('scripts/');
+    expect(ignore).toContain('!scripts/patch-deps.mjs');
   });
 
   it('쪽 내용이 깨진 PDF를 읽어도 처리되지 않은 거부가 남지 않는다', async () => {
