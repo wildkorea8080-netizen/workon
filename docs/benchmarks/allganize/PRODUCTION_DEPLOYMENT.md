@@ -3,6 +3,14 @@
 
 
 
+## 2026-12-15(저녁): 직원 바로 묻기 첫 사용 다듬기
+
+- 계기: 직원 창을 로컬 개발 서버에서 가짜 응답으로 처음 그려 봄(답·`[n]`·근거 칩·근거 창·원문에서 보기 표시·열쇠 머리글·브라우저 저장 — 문제 없음), 그 과정과 마지막 검토의 남은 둘에서 찾음.
+- 코드: `3402114`·`7505d64`(fix·docs) — 관리자 '링크 만들기'가 화면을 다시 읽어 저장하지 않은 비서·상한·사유를 지우던 것, 비서 없이 켜면 '기관 규정 안내 비서'로 켠 것을 저장 알림에(`restoredAgents`), 근거 창 '원문에서 보기'에서 Esc가 근거 창까지 닫던 것(대화 화면도). 마이그레이션 없음.
+- 배포 전: 적용할 마이그레이션 없음, `db:drift` 어긋남 없음, tsc 0, 전체 시험 603파일 6,315개 통과(시험 DB 포함 — 이 PC 메모리가 모자라 작업자 둘로).
+- Preview `dpl_22ePkwCXpA55sqFNXzrjn6ymqD2p` Ready → `main` fast-forward(앞 배포 기록 커밋 `afba81d` 함께) → 운영 `dpl_2rbuw2p3nBz1AXGy9iAYFwdUYCma` Ready.
+- 운영 점검: 대화 POST 401·비서 401·`/my/profile` 307·`/login`·`/ask/x`·점검 모드 200, `/staff` 200(`Referrer-Policy: no-referrer`)·`/api/staff` 401·`/api/admin/staff-ask` 403, 실행기 심장 박동·pg_net 36×200·최근 30분 critical/error 없음·마이그레이션 최대 0143.
+
 ## 2026-12-15(오후): 직원 바로 묻기 링크 — 0143
 
 - 계기: 첫 도입 기관 한국식품산업협회 — 직원은 그룹웨어 링크로 로그인 없이 내부 규정 확인만, 관리자는 지금처럼 로그인해 규정 파일·비서 관리(SSO는 하지 않기로). 설계 `docs/superpowers/specs/2026-12-15-staff-ask-link-design.md`, 안내 [직원 바로 묻기](STAFF_ASK.md).
