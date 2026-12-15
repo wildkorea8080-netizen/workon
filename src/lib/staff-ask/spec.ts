@@ -35,6 +35,9 @@ export function isStaffKey(v: unknown): v is string {
 }
 
 /** 직원 창 비서에게 붙이는 지시 — 비서 지시문 뒤에 붙는다 */
+/** 고른 비서에 읽힌 규정 파일이 없을 때 관리자 화면 안내(2026-12-15) */
+export const STAFF_ASK_NO_DOCS_WARNING = "읽힌 규정 파일이 없어 직원 질문에 '문서에서 찾지 못했습니다'로만 답합니다 — '비서 관리'에서 이 비서에 규정 파일을 올려 주세요.";
+
 export function staffAskGuide(orgName: string): string {
   return [
     `[직원 바로 묻기] 지금은 ${orgName} 직원이 업무 중에 묻는 질문에 답합니다.`,

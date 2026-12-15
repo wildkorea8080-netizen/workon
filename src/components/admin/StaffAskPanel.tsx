@@ -3,17 +3,26 @@
 import { useCallback, useEffect, useState } from 'react';
 import { requestJson, serverErrorText } from '@/lib/ok-json';
 import { useInFlight } from '@/lib/use-in-flight';
-import { STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME } from '@/lib/staff-ask/spec';
+import { STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, STAFF_ASK_NO_DOCS_WARNING } from '@/lib/staff-ask/spec';
 
 type Loaded = {
   enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number; defaultMissing: boolean;
-  choices: { id: string; name: string; description: string | null }[]; canManage: boolean;
+  choices: { id: string; name: string; description: string | null; docs: { ready: number; reading: number; failed: number } | null }[]; canManage: boolean;
 };
 
 /**
  * 관리자 '직원 바로 묻기'(2026-12-15, 0143) — 링크 만들기(한 번만 보임)·켜고 끄기(사유)·비서 고르기·하루 상한.
  * 기관 전체 관리자만(서버가 다시 본다). 비서 자체(지시문·규정 파일)는 '비서 관리'에서 고친다
  */
+/** 비서에 올린 규정 파일 — 못 읽었으면 '확인 못 함'(0으로 보이지 않게) */
+function docsLabel(docs: Loaded['choices'][number]['docs']): string {
+  if (!docs) return '규정 파일 수 확인 못 함';
+  const parts = [`규정 파일 읽힘 ${docs.ready}개`];
+  if (docs.reading) parts.push(`읽는 중 ${docs.reading}개`);
+  if (docs.failed) parts.push(`못 읽음 ${docs.failed}개`);
+  return parts.join(' · ');
+}
+
 export default function StaffAskPanel() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -121,7 +130,11 @@ export default function StaffAskPanel() {
               <li key={a.id}>
                 <label className="flex items-start gap-2">
                   <input type="checkbox" checked={agentIds.includes(a.id)} onChange={() => toggle(a.id)} disabled={!loaded.canManage} className="mt-0.5 accent-ws-accent" />
-                  <span><span className="font-medium text-slate-800">{a.name}</span>{a.description && <span className="block text-xs text-slate-500">{a.description}</span>}</span>
+                  <span>
+                    <span className="font-medium text-slate-800">{a.name}</span>{a.description && <span className="block text-xs text-slate-500">{a.description}</span>}
+                    <span className="block text-xs text-slate-500">{docsLabel(a.docs)}</span>
+                    {agentIds.includes(a.id) && a.docs && a.docs.ready === 0 && <span className="block text-xs text-amber-700">{STAFF_ASK_NO_DOCS_WARNING}</span>}
+                  </span>
                 </label>
               </li>
             ))}

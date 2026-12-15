@@ -4,6 +4,7 @@
 import { randomBytes } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { kstDay, kstDayStart } from '@/lib/kst-time';
+import { pagedRows } from '@/lib/paged-select';
 import { STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, isStaffAgentChoice, parseStaffSettings } from './spec';
 import { staffKeyHash, type StaffAgent } from './service';
 import { STAFF_AGENT_COLUMNS } from './deps';
@@ -19,16 +20,22 @@ export interface StaffAdminDeps {
   loadOrgAgents(orgId: string): Promise<StaffAgent[]>;
   /** 오늘(한국 날) 모델을 부른 질문 수 */
   countToday(orgId: string, dayStart: string): Promise<number>;
+  /** 비서마다 지금 판 규정 파일 수(읽힘·읽는 중·못 읽음) — 없는 비서는 빠져도 된다 */
+  docCounts(agentIds: string[]): Promise<Map<string, StaffDocCounts>>;
   /** 행 쓰기 — key_hash를 빼고 보내면 그 칸은 건드리지 않는다(설정 저장은 열쇠를 쓰지 않음) */
   upsert(row: Omit<StaffSettingsDbRow, 'key_hash'> & { key_hash?: string | null }): Promise<void>;
   now(): number;
 }
 
+/** 비서에 올린 지금 판 문서 — 읽힘(근거로 씀)·읽는 중·못 읽음(실패·읽을 수 없음·옮기기 전) */
+export type StaffDocCounts = { ready: number; reading: number; failed: number };
+
 export type StaffAdminView = {
   enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number;
   /** 처음인데 '기관 규정 안내 비서'가 없다 — 기본 비서·앱 세트에서 깔라고 안내 */
   defaultMissing: boolean;
-  choices: { id: string; name: string; description: string | null }[];
+  /** docs — 못 읽었으면 null(화면은 '확인 못 함' — 0으로 보이지 않게) */
+  choices: { id: string; name: string; description: string | null; docs: StaffDocCounts | null }[];
 };
 
 const kstDayStartIso = (now: number): string => kstDayStart(kstDay(now)).toISOString();
@@ -42,6 +49,13 @@ const defaultIds = (choices: StaffAgent[]) => choices.filter((a) => a.name.trim(
 export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promise<StaffAdminView> {
   const [row, choices, todayCount] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps), deps.countToday(orgId, kstDayStartIso(deps.now()))]);
   const initial = row ? null : defaultIds(choices);
+  // 규정 파일을 올리기 전에 켜면 모든 질문이 '문서에서 찾지 못했습니다'로 끝난다 — 비서마다 수를 보인다(못 읽으면 null)
+  const counts = choices.length ? await Promise.resolve().then(() => deps.docCounts(choices.map((a) => a.id))).catch(() => null) : new Map<string, StaffDocCounts>();
+  const docsOf = (id: string): StaffDocCounts | null => {
+    if (!counts) return null;
+    const hit = [...counts.entries()].find(([k]) => k.toLowerCase() === id.toLowerCase());
+    return hit ? hit[1] : { ready: 0, reading: 0, failed: 0 };
+  };
   return {
     enabled: row?.enabled === true,
     reason: row?.enabled_reason ?? null,
@@ -51,7 +65,7 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promi
     hasKey: !!row?.key_hash,
     todayCount,
     defaultMissing: !row && initial!.length === 0,
-    choices: choices.map((a) => ({ id: a.id, name: a.name, description: a.description ?? null })),
+    choices: choices.map((a) => ({ id: a.id, name: a.name, description: a.description ?? null, docs: docsOf(a.id) })),
   };
 }
 
@@ -122,6 +136,24 @@ export function staffAdminDeps(): StaffAdminDeps {
         .eq('organization_id', orgId).gte('created_at', dayStart).in('result', ['answering', 'answered', 'no_source']);
       if (error) throw error;
       return count ?? 0;
+    },
+    async docCounts(agentIds) {
+      // API는 한 번에 1,000행까지만 돌려준다 — 쪽마다 끝까지 읽고, 상한에 닿았으면 모르는 것으로(덜 센 수를 내지 않음)
+      const { data, error, truncated } = await pagedRows<{ agent_id: string | null; noda_status: string | null }>((a, b, c) =>
+        supabaseAdmin.from('documents').select('agent_id, noda_status', c ? { count: 'exact' } : undefined)
+          .in('agent_id', agentIds).is('retired_at', null).order('id').range(a, b));
+      if (error) throw error;
+      if (truncated) throw new Error('documents truncated');
+      const out = new Map<string, StaffDocCounts>();
+      for (const d of data) {
+        if (!d.agent_id || d.noda_status === 'deleting' || d.noda_status === 'retired') continue;
+        const c = out.get(d.agent_id) ?? { ready: 0, reading: 0, failed: 0 };
+        if (d.noda_status === 'ready') c.ready += 1;
+        else if (d.noda_status === 'reading') c.reading += 1;
+        else c.failed += 1;
+        out.set(d.agent_id, c);
+      }
+      return out;
     },
     async upsert(row) {
       const { error } = await supabaseAdmin.from('staff_ask_settings').upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'organization_id' });

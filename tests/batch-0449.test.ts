@@ -21,6 +21,7 @@ function deps(row: StaffSettingsDbRow | null, agents: StaffAgent[] = [agent(RULE
     loadSettings: async () => row,
     loadOrgAgents: async () => agents,
     countToday: async () => 7,
+    docCounts: async () => new Map(),
     upsert: async (r) => { saved.push(r as StaffSettingsDbRow); row = { ...(row ?? {}), ...r } as StaffSettingsDbRow; },
     now: () => Date.parse('2026-12-15T03:00:00Z'),
   };
