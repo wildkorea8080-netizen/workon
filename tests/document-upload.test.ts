@@ -11,6 +11,7 @@ import type { ActorScope, AgentAccessInfo } from '@/lib/agent-permissions';
 
 // 개수 세기가 읽는 행 — 테스트가 바꾼다
 let existingRows: { agent_id: string }[] = [];
+const isCalls: [string, unknown][] = [];
 let countError: { message: string } | null = null;
 const inCalls: { column: string; values: string[] }[] = [];
 
@@ -22,7 +23,7 @@ vi.mock('@/lib/supabaseAdmin', () => ({
           inCalls.push({ column, values });
           // 쪽 읽기(pagedRows) — order·range를 거쳐 같은 행을 한 쪽으로
           const result = { data: existingRows, error: countError, count: countError ? null : existingRows.length };
-          const page = { order: () => page, range: () => Promise.resolve(result) };
+          const page: Record<string, unknown> = { order: () => page, range: () => Promise.resolve(result), is: (c: string, v: unknown) => { isCalls.push([c, v]); return page; } };
           return page;
         },
       }),

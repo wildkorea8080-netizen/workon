@@ -127,7 +127,7 @@ describe('라우트', () => {
     const out = await json(await post({ agentId: AGENT, set: '출장 일비는?\t여비\t12\n점심 메뉴\t\t' }));
     expect(out.status).toBe(200);
     expect(state.search).toHaveBeenCalledTimes(2);
-    expect(state.search).toHaveBeenCalledWith({ agentId: AGENT, query: '출장 일비는?', organizationId: 'o1' });
+    expect(state.search).toHaveBeenCalledWith({ agentId: AGENT, query: '출장 일비는?', organizationId: 'o1', viewerDepartmentId: 'd1' });
     expect(state.inserted[0]).toMatchObject({ summary: { searchScope: 'chat', commonEvidenceQuestions: 0 } });
     expect(state.inserted[0]).toMatchObject({ organization_id: 'o1', agent_id: AGENT, agent_version: 7, created_by: 'u1', question_count: 2, status: 'done', summary: { hits: 1, offTopicRejected: 1 } });
     expect(JSON.stringify(state.inserted[0])).not.toContain('"text"');

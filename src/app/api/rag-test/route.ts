@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
     }
 
     // 기관 id는 요청자 기관(= 비서의 기관) — 섞임(critical) 운영 기록이 어느 기관의 일인지 남고, 공통 자료실 유형도 이 기관으로 읽는다
-    const chunks = await searchLikeChat({ agentId: agent.id, organizationId: actor.organizationId, query });
+    const chunks = await searchLikeChat({ agentId: agent.id, organizationId: actor.organizationId, query, viewerDepartmentId: actor.departmentId });
     // 대화라면 '참고 문서를 지금 불러오지 못했습니다'로 거절할 때(비서·공통 보관함 하나라도 NODA 실패, 문서 행 조회 실패)
     if (chunks === null) {
       return NextResponse.json<ApiResponse<null>>(

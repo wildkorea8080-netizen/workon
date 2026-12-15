@@ -78,6 +78,8 @@ export function sourceEffectiveLabel(c: { scope?: 'common'; effectiveFrom?: stri
 
 export interface SourceLocationInput {
   page?: number | null;
+  /** 문서 제목 — 절 경로의 첫 칸이 문서 제목이면 뗀다(2026-12-15, 칩에 규정 이름이 두 번 보였다) */
+  documentTitle?: string | null;
   cellRange?: string | null;
   section?: string | null;
   chunkIndex: number;
@@ -89,13 +91,47 @@ function clean(value: string | null | undefined): string {
   return typeof value === 'string' ? stripNodaPrefixes(value).trim() : '';
 }
 
+const squash = (v: string): string => v.normalize('NFC').replace(/\s+/g, '');
+
+/** 파일 이름이 제목으로 쓰일 때의 확장자 — 비교에서 뗀다 */
+const EXT = /\.(hwpx?|pdf|docx?|txt|xlsx|xlsm|csv|pptx)$/i;
+
+/**
+ * 절 경로(`가상식품산업협회 복무규정 › 제3장 휴가 › 제12조`)의 첫 칸이 문서 제목이면 뗀다 — 문서는 대개 제목을 첫 머리로 두어 NODA 경로의
+ * 첫 칸이 되고, 칩은 제목 뒤에 위치를 붙이므로 이름이 두 번 보였다. 띄어쓰기·확장자를 빼고 같거나, 한쪽이 다른 쪽을 품을 때(4자 이상, '제N…'은 아님).
+ * (2026-12-16) 첫 칸이 제목보다 긴 경우('가상식품산업협회 복무규정' ⊃ '복무규정')·제목 뒤 본문까지 삼킨 첫 칸도 뗀다
+ */
+function withoutTitleHead(section: string, title: string): string {
+  if (!title) return section;
+  const parts = section.split(' › ');
+  const head = squash(parts[0]);
+  const t = squash(title.replace(EXT, ''));
+  if (!head || /^제\d/.test(head)) return section;
+  const same = head === t || (head.length >= 4 && t.includes(head)) || (t.length >= 4 && head.includes(t));
+  return same ? parts.slice(1).join(' › ') : section;
+}
+
+/** 경로 한 칸의 상한 — 장·절 머리가 없는 규정은 NODA가 제목 아래 본문까지 머리로 묶어 칩이 한 문단만큼 길어졌다(2026-12-16, 한글 규정으로 찾음) */
+export const SECTION_PART_MAX = 30;
+
+function shortParts(section: string): string {
+  return section
+    .split(' › ')
+    .map((p) => {
+      const t = p.trim();
+      return [...t].length > SECTION_PART_MAX ? `${[...t].slice(0, SECTION_PART_MAX).join('').trimEnd()}…` : t;
+    })
+    .filter(Boolean)
+    .join(' › ');
+}
+
 /**
  * 출처 위치 줄. 쪽이 있으면 `p.12 · 제3장 › 여비`, 칸 주소면 `표.csv!A3:D20`,
  * 절만 있으면 절, 셋 다 없으면(옛 메시지) 옛 표시 `청크 N • 유사도: X%`.
  * 유사도가 0이거나 없으면(위치 없는 NODA 조각) `청크 N`만 — '유사도: 0.0%'는 틀린 정보처럼 보인다.
  */
 export function sourceLocationLabel(c: SourceLocationInput): string {
-  const section = clean(c.section);
+  const section = shortParts(withoutTitleHead(clean(c.section), clean(c.documentTitle)));
   if (typeof c.page === 'number' && Number.isFinite(c.page)) {
     return section ? `p.${c.page} · ${section}` : `p.${c.page}`;
   }
@@ -107,6 +143,21 @@ export function sourceLocationLabel(c: SourceLocationInput): string {
     return `청크 ${c.chunkIndex + 1}`;
   }
   return `청크 ${c.chunkIndex + 1} • 유사도: ${(similarity * 100).toFixed(1)}%`;
+}
+
+/**
+ * 직원·근거 창에 보이는 위치(2026-12-15) — 위치를 모르는 NODA 조각의 `청크 N`은 직원에게 뜻 없는 내부 말이라 빈 글로(제목만 보인다).
+ * 옛 메시지의 `청크 N • 유사도: X%`는 그대로
+ */
+export function sourcePlaceLabel(c: SourceLocationInput): string {
+  const where = sourceLocationLabel(c);
+  return /^청크 \d+$/.test(where) ? '' : where;
+}
+
+/** 근거 칩 글 — `[n]`은 부르는 쪽이 붙인다. 위치를 모르면 제목만 */
+export function sourceChipLabel(c: SourceTitleInput & SourceLocationInput): string {
+  const where = sourcePlaceLabel(c);
+  return where ? `${sourceTitleLabel(c)} · ${where}` : sourceTitleLabel(c);
 }
 
 const DOC_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

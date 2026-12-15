@@ -5,7 +5,8 @@
 // - 비서마다 켤 때만(능력 설정 `table_merge.agent_documents`) — 문서함에 표를 올렸다는 것만으로 열지 않는다
 // - 고르는 곳은 서버가 ctx의 비서·기관으로만 — 도구 입력은 ref(d1)뿐이다(uuid·경로를 받지 않는다)
 // - 지금 근거로 쓰는 판만 — 읽힌(`ready`) 문서, 지난 판·지우는 중 빼고, 시행 중인 새 판이 대신한 옛 판·시행일 전의 새 판 빼고(문서 찾기와 같은 판 규칙)
-// - 문서 찾기와 같은 범위다 — 그 비서를 쓸 수 있는 사람은 문서 찾기로 그 문서의 내용을 이미 본다(문서별 공개 범위로 따로 거르지 않음)
+// - 문서 찾기와 같은 범위다 — 부서로 제한한 문서는 그 부서·하위 부서 사람에게만(2026-12-15부터 문서 찾기와 함께 — 그 전에는 공개 범위를 보지 않았다).
+//   묻는 사람의 부서가 없거나 부서 계통을 못 읽으면 부서 제한 문서는 뺀다
 // - 원본은 저장소에서 내려받아 첨부와 같은 읽개로 표를 읽는다(한 턴에 파일마다 한 번). 10MB까지
 // - 읽은 표는 저장소에 읽어 두고(`data-extracts/{문서 id}.json`) 다음부터 그것을 쓴다. 5분 실행기가 아직 안 읽은 파일을 미리 읽어 둔다(2026-11-26)
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
@@ -43,6 +44,8 @@ export interface DataFileRow {
   effective_from?: string | null;
   retired_at?: string | null;
   created_at: string;
+  visibility?: string | null;
+  department_id?: string | null;
 }
 
 export function isDataFileName(fileName: string): boolean {
@@ -65,18 +68,39 @@ export function pickDataFiles(rows: DataFileRow[], today: string = kstToday()): 
     .map((r, i) => ({ ref: `d${i + 1}`, id: r.id, fileName: r.file_name, title: r.title?.trim() || null }));
 }
 
-/** 이 비서의 데이터 파일 — 못 읽으면 던진다(부르는 쪽이 '지금 불러오지 못함'으로 알린다) */
-export async function listAgentDataFiles(organizationId: string, agentId: string): Promise<AgentDataFile[]> {
+/** 묻는 사람이 볼 수 없는 부서 제한 문서를 뺀다 — 부서가 없으면('') 모두 빼고, 부서 계통을 못 읽어도 모두 뺀다(닫힘). 부서 제한 문서가 없으면 부서를 읽지 않는다 */
+export async function withoutHiddenRows<T extends { visibility?: string | null; department_id?: string | null }>(
+  rows: T[],
+  viewerDepartmentId: string,
+  visibleDepartmentsOf: (departmentId: string) => Promise<string[]> = async (id) => (await import('@/lib/department-scope')).getVisibleDepartmentIds(id),
+): Promise<T[]> {
+  if (!rows.some((r) => r.visibility === 'department')) return rows;
+  let visible = new Set<string>();
+  if (viewerDepartmentId) {
+    try {
+      visible = new Set((await visibleDepartmentsOf(viewerDepartmentId)).map((id) => id.toLowerCase()));
+    } catch {
+      visible = new Set();
+    }
+  }
+  return rows.filter((r) => r.visibility !== 'department' || (!!r.department_id && visible.has(r.department_id.toLowerCase())));
+}
+
+/** 이 비서의 데이터 파일(묻는 사람 부서 기준) — 못 읽으면 던진다(부르는 쪽이 '지금 불러오지 못함'으로 알린다) */
+export async function listAgentDataFiles(organizationId: string, agentId: string, viewerDepartmentId = ''): Promise<AgentDataFile[]> {
   const { data, error } = await supabaseAdmin
     .from('documents')
-    .select('id, title, file_name, storage_path, noda_status, replaces_id, effective_from, retired_at, created_at')
+    .select('id, title, file_name, storage_path, noda_status, replaces_id, effective_from, retired_at, created_at, visibility, department_id')
     .eq('agent_id', agentId)
     .eq('organization_id', organizationId)
     .order('created_at')
     .order('id')
     .limit(ROW_LIMIT);
   if (error) throw error;
-  return pickDataFiles((data ?? []) as DataFileRow[]);
+  // 판 규칙(대신된 옛 판)은 모든 행으로 가린 뒤 볼 수 없는 문서를 뺀다 — 숨긴 새 판 때문에 옛 판이 되살아나지 않게
+  const rows = (data ?? []) as DataFileRow[];
+  const allowed = new Set((await withoutHiddenRows(rows, viewerDepartmentId)).map((r) => r.id));
+  return pickDataFiles(rows).filter((f) => allowed.has(f.id)).map((f, i) => ({ ...f, ref: `d${i + 1}` }));
 }
 
 export type DataExtractResult = { ok: true; extract: AttachmentExtract } | { ok: false; message: string };

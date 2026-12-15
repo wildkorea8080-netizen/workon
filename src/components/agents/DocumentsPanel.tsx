@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { uploadReferenceDocument, startReading } from '@/lib/document-upload-client';
+import { MAX_BATCH_UPLOAD_FILES, batchUploadMessages, uploadInTurn } from '@/lib/document-batch-upload';
 import { kstDay } from '@/lib/kst-time';
 import { emptyListText } from '@/lib/ok-json';
 import type { Document } from '@/lib/db';
@@ -109,20 +110,20 @@ export default function DocumentsPanel({ agentId, docSearchOn }: { agentId: stri
       setError('올릴 파일을 골라 주세요.');
       return;
     }
+    if (files.length > MAX_BATCH_UPLOAD_FILES) {
+      setError(`한 번에 ${MAX_BATCH_UPLOAD_FILES}개까지 올릴 수 있습니다. 나눠서 골라 주세요.`);
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
-    const failed: string[] = [];
-    const ids: string[] = [];
-    for (const file of files) {
-      const result = await uploadReferenceDocument(file, { agentIds: [agentId] });
-      if (result.ok) ids.push(...result.documentIds);
-      else failed.push(`${file.name}: ${result.message}`);
-    }
-    if (ids.length) startReading(ids);
+    // 하나가 실패하거나 연결이 끊겨도 나머지를 이어 올린다(예전엔 던지면 멈추고 '올리는 중'이 남았다)
+    const result = await uploadInTurn(files, (file) => uploadReferenceDocument(file, { agentIds: [agentId] }));
+    if (result.documentIds.length) startReading(result.documentIds);
     if (fileRef.current) fileRef.current.value = '';
-    if (failed.length) setError(`올리지 못한 파일이 있습니다 — ${failed.join(' / ')}`);
-    if (ids.length) setNotice('문서를 올렸습니다. 읽는 중입니다 — 다 읽으면 비서가 근거로 찾습니다.');
+    const msg = batchUploadMessages(result);
+    if (msg.failed) setError(msg.failed);
+    if (msg.ok) setNotice(msg.ok);
     setBusy(false);
     await refresh();
   };

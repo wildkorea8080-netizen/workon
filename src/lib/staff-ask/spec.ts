@@ -35,8 +35,26 @@ export function isStaffKey(v: unknown): v is string {
 }
 
 /** 직원 창 비서에게 붙이는 지시 — 비서 지시문 뒤에 붙는다 */
-/** 고른 비서에 읽힌 규정 파일이 없을 때 관리자 화면 안내(2026-12-15) */
-export const STAFF_ASK_NO_DOCS_WARNING = "읽힌 규정 파일이 없어 직원 질문에 '문서에서 찾지 못했습니다'로만 답합니다 — '비서 관리'에서 이 비서에 규정 파일을 올려 주세요.";
+/**
+ * 고른 비서에 읽힌 규정 파일이 없을 때 관리자 화면 안내(2026-12-15) — 읽는 중·못 읽음·없음을 가른다(올린 뒤 읽는 중인데 '올려 주세요'라고 하지 않게).
+ * 읽힌 파일이 있거나 수를 모르면 null
+ */
+/** 최근 STAFF_ASK_LOG_DAYS(30)일 직원 질문 결과(관리자 화면) — 질문 글 없이 수만. unfinished = 답을 끝까지 보내지 못함(창을 닫음 등) */
+export type StaffRecent = { answered: number; noSource: number; unfinished: number; rejected: number; unavailable: number };
+
+/** 근거 문서를 못 찾은 질문이 많으면(5번 이상 중 20% 이상) 규정 파일이 모자랄 수 있다고 알린다 */
+export function staffRecentNote(r: StaffRecent): string | null {
+  const asked = r.answered + r.noSource;
+  if (asked < 5 || r.noSource / asked < 0.2) return null;
+  return `근거 문서를 찾지 못한 질문이 ${Math.round((r.noSource / asked) * 100)}%입니다 — 직원이 묻는 규정이 아직 올라오지 않았을 수 있습니다. 자주 찾는 규정·지침이 모두 올라왔는지 확인해 주세요.`;
+}
+
+export function staffAskDocsWarning(docs: { ready: number; reading: number; failed: number } | null): string | null {
+  if (!docs || docs.ready > 0) return null;
+  if (docs.reading > 0) return `규정 파일 ${docs.reading}개를 읽는 중입니다 — 다 읽어야 답에 씁니다(보통 몇 분). 그 전에는 '문서에서 찾지 못했습니다'로 답합니다.`;
+  if (docs.failed > 0) return `읽지 못한 규정 파일만 있습니다 — '문서 관리'에서 까닭을 보고 다시 시도하거나 다른 형식으로 올려 주세요.`;
+  return `아직 규정 파일이 없어 직원 질문에 '문서에서 찾지 못했습니다'로만 답합니다 — '문서 관리'에서 이 비서를 골라 규정 파일을 올려 주세요.`;
+}
 
 export function staffAskGuide(orgName: string): string {
   return [

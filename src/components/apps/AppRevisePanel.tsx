@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { ANSWER_MARKDOWN_COMPONENTS, fixKoreanEmphasis } from '@/components/chat/answer-markdown';
 import { actionErrorText } from '@/lib/ok-json';
 import { readAppStream } from '@/lib/apps/stream';
 import { APP_REVISE_PRESETS, APP_REVISE_MAX, reviseMessage } from '@/lib/apps/revise-spec';
@@ -98,7 +99,7 @@ export default function AppRevisePanel({ agentId, conversationId, current, onSta
             {versions.map((v, i) => (
               <div key={i} className="rounded-lg border border-slate-200 bg-white p-3">
                 <div className="mb-1 text-xs font-semibold text-slate-500">{v.label}</div>
-                <div className="prose prose-sm max-w-none break-words leading-6"><ReactMarkdown remarkPlugins={[remarkGfm]}>{v.text}</ReactMarkdown></div>
+                <div className="prose prose-sm max-w-none break-words leading-6"><ReactMarkdown remarkPlugins={[remarkGfm]} components={ANSWER_MARKDOWN_COMPONENTS}>{fixKoreanEmphasis(v.text)}</ReactMarkdown></div>
               </div>
             ))}
           </div>

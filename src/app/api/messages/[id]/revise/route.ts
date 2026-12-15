@@ -20,7 +20,7 @@ function jsonError(message: string, status: number) {
 }
 
 /** 실제 DB·NODA·모델을 쓰는 의존 — 규칙은 `reviseAnswer`가 갖는다 */
-function reviseDeps(organizationId: string): ReviseDeps {
+function reviseDeps(organizationId: string, viewerDepartmentId: string): ReviseDeps {
   return {
     async loadMessage(id) {
       const { data, error } = await supabaseAdmin.from('messages').select('id, role, conversation_id, content, created_at, source_references').eq('id', id).maybeSingle();
@@ -69,7 +69,7 @@ function reviseDeps(organizationId: string): ReviseDeps {
     async resolveModel(agent, orgId) {
       return resolveModel(agent.model_id, await getAllowedModelIds(orgId)).modelId;
     },
-    prepare: (agentId, orgId, query, previousQuestion) => prepareLikeChat({ agentId, organizationId: orgId, query, ...(previousQuestion ? { previousQuestion } : {}) }),
+    prepare: (agentId, orgId, query, previousQuestion) => prepareLikeChat({ agentId, organizationId: orgId, query, viewerDepartmentId, ...(previousQuestion ? { previousQuestion } : {}) }),
     async loadPreviousQuestion(conversationId, before) {
       const { data, error } = await supabaseAdmin
         .from('messages')
@@ -84,7 +84,7 @@ function reviseDeps(organizationId: string): ReviseDeps {
       const content = (data as { content?: unknown } | null)?.content;
       return typeof content === 'string' && content.trim() ? content : null;
     },
-    search: (agentId, orgId, query) => searchLikeChat({ agentId, organizationId: orgId, query }),
+    search: (agentId, orgId, query) => searchLikeChat({ agentId, organizationId: orgId, query, viewerDepartmentId }),
     complete,
     logUsage: (usage, row) => writeUsageLog({
       departmentId: row.departmentId, userId: row.userId, action: 'answer_revised', resourceType: 'agent', resourceId: row.agentId,
@@ -107,7 +107,7 @@ export async function POST(_request: Request, { params }: { params: { id: string
   if (actor instanceof Response) return actor;
   if (!actor?.organizationId) return jsonError('소속 기관을 확인할 수 없습니다.', 403);
   try {
-    const result = await reviseAnswer(actor, params.id, reviseDeps(actor.organizationId));
+    const result = await reviseAnswer(actor, params.id, reviseDeps(actor.organizationId, actor.departmentId));
     if (!result.ok) return jsonError(result.message, result.status);
     return NextResponse.json({ ok: true, data: { revision: result.revision, reused: result.reused, saved: result.saved } });
   } catch (error) {

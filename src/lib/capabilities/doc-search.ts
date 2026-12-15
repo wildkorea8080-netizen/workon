@@ -1,4 +1,5 @@
 // src/lib/capabilities/doc-search.ts
+import { pagedRows } from '@/lib/paged-select';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { logSystem } from '@/lib/logger';
 import {
@@ -64,10 +65,15 @@ export interface AgentDocument {
   tags?: string[] | null;
   /** 원본 경로 — 적용 기준일이 과거면 그날 시행 중이던 지난 판의 원본을 다시 읽는다(2026-11-26) */
   storage_path?: string | null;
+  /** 공개 범위(0016) — 'department'면 그 부서와 하위 부서 사람의 질문에만 근거로 쓴다(2026-12-15) */
+  visibility?: string | null;
+  department_id?: string | null;
 }
 
 export interface DocSearchDeps {
   documentsOf(agentId: string): Promise<AgentDocument[]>;
+  /** 묻는 사람의 부서 + 상위 부서 — 부서 제한 문서를 근거로 쓸지 가른다. 못 읽으면 던진다. 없으면 department-scope */
+  visibleDepartmentsOf?(departmentId: string): Promise<string[]>;
   /** `budget`을 주지 않으면 `NODA_CONTEXT_BUDGET` */
   fetchContext(agentId: string, query: string, budget?: number): Promise<NodaContextResult>;
   /** 문서 id로 행을 찾는다(어느 비서든, 한 번의 조회) — 이 비서 행이 아닌 근거가 남의 것인지 지워진 것인지 가른다 */
@@ -92,15 +98,21 @@ export interface DocSearchDeps {
 
 const defaultDeps: DocSearchDeps = {
   async documentsOf(agentId) {
-    // 비서당 문서는 50개가 상한(MAX_AGENT_DOCUMENTS)이라 API 상한(1,000행)에 닿지 않는다 — 매 대화마다 도는 길이라 개수 조회 없이 한 번만
-    const { data, error } = await supabaseAdmin
+    // 지금 판은 비서당 300개(MAX_AGENT_DOCUMENTS)지만 지난 판 행이 쌓여 1,000행(API 상한)을 넘을 수 있다 — 쪽마다 끝까지.
+    // 덜 읽으면 판 사슬·시행일 판정이 조용히 틀리므로 상한에 닿으면 던진다(부르는 쪽이 503)
+    const { data, error, truncated } = await pagedRows<AgentDocument>((a, b, c) => supabaseAdmin
       .from('documents')
-      .select('id, title, file_name, noda_status, replaces_id, effective_from, tags, storage_path')
+      .select('id, title, file_name, noda_status, replaces_id, effective_from, tags, storage_path, visibility, department_id', c ? { count: 'exact' } : undefined)
       .eq('agent_id', agentId)
       .order('id')
-      .limit(1000);
+      .range(a, b));
     if (error) throw new Error(error.message);
-    return (data ?? []) as AgentDocument[];
+    if (truncated) throw new Error('documents truncated');
+    return data;
+  },
+  async visibleDepartmentsOf(departmentId) {
+    const { getVisibleDepartmentIds } = await import('@/lib/department-scope');
+    return getVisibleDepartmentIds(departmentId);
   },
   async readOriginal(storagePath, fileName) {
     const { readOriginalText } = await import('@/lib/source-original');
@@ -714,7 +726,7 @@ export function verifySourcesOf(sources: NodaSource[]): { doc_id: string; chunk_
  * 관리자 단건 검색 시험(`/api/rag-test`)도 이것을 쓴다(2026-11-05 — 예전 searchAgentDocuments는 공통 자료실을 몰랐다)
  */
 export async function searchLikeChat(
-  input: { agentId: string; organizationId: string; query: string },
+  input: { agentId: string; organizationId: string; query: string; viewerDepartmentId?: string },
   deps: DocSearchDeps = defaultDeps
 ): Promise<RetrievedChunk[] | null> {
   const out = await prepareLikeChat(input, deps);
@@ -726,7 +738,12 @@ export async function searchLikeChat(
  * '답변까지 평가'(2026-11-08)가 대화와 같은 프롬프트로 답을 만들 때 쓴다. 찾기 실패(대화라면 503)면 null
  */
 export async function prepareLikeChat(
-  input: { agentId: string; organizationId: string; query: string; /** 앞 질문(2026-11-26 — 근거로 고쳐 쓰기의 짧은 이어지는 질문, 대화와 같은 '앞 질문과 묶어 다시 찾기') */ previousQuestion?: string },
+  input: {
+    agentId: string; organizationId: string; query: string;
+    /** 앞 질문(2026-11-26 — 근거로 고쳐 쓰기의 짧은 이어지는 질문, 대화와 같은 '앞 질문과 묶어 다시 찾기') */ previousQuestion?: string;
+    /** 묻는 사람의 부서(2026-12-15) — 부서 제한 문서는 그 부서·하위 부서 사람에게만. 없으면(직원 바로 묻기·시민 상담) 부서 제한 문서를 쓰지 않는다 */
+    viewerDepartmentId?: string;
+  },
   deps: DocSearchDeps = defaultDeps
 ): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string } | null> {
   const cap = createDocSearch(deps);
@@ -735,7 +752,7 @@ export async function prepareLikeChat(
   // prepare가 읽는 것은 기관·비서·질문·preflight 결과뿐이다 — 대화·첨부·사용자는 없다
   const ctx = {
     organizationId: input.organizationId,
-    departmentId: '',
+    departmentId: input.viewerDepartmentId ?? '',
     userId: '',
     agentId: input.agentId,
     agentVersion: 0,
@@ -775,6 +792,26 @@ export function followUpQuery(previous: string | undefined, current: string): st
     .trim();
   if (!before || before === now) return null;
   return `${before}\n${now}`;
+}
+
+/**
+ * 묻는 사람이 근거로 볼 수 없는 부서 제한 문서 id(소문자) — 업로드 화면이 '내 부서와 하위 부서만 참고합니다'라 약속하는데
+ * 2026-12-15까지 문서 찾기는 공개 범위를 보지 않아 그 비서를 쓰는 누구에게나 근거로 썼다(로그인 없는 직원 창에서는 링크를 가진 누구나).
+ * 부서 제한 문서가 없으면 부서를 읽지 않는다. 부서가 없거나(직원 바로 묻기·시민 상담) 부서 계통을 못 읽으면 부서 제한 문서는 모두 뺀다(닫힘)
+ */
+export async function hiddenDocumentIds(deps: DocSearchDeps, ctx: { departmentId: string; organizationId: string }, docs: AgentDocument[], log: typeof logSystem = logSystem): Promise<Set<string>> {
+  const restricted = docs.filter((d) => d.visibility === 'department');
+  if (restricted.length === 0) return new Set();
+  let visible = new Set<string>();
+  if (ctx.departmentId) {
+    try {
+      const ids = await (deps.visibleDepartmentsOf ?? defaultDeps.visibleDepartmentsOf!)(ctx.departmentId);
+      visible = new Set(ids.map((id) => id.toLowerCase()));
+    } catch (error) {
+      await log({ level: 'warning', category: 'database', message: '부서 계통을 읽지 못해 부서 제한 문서를 근거에서 뺐습니다', details: { code: (error as { code?: string })?.code ?? 'error' }, orgId: ctx.organizationId });
+    }
+  }
+  return new Set(restricted.filter((d) => !d.department_id || !visible.has(d.department_id.toLowerCase())).map((d) => d.id.toLowerCase()));
 }
 
 export function createDocSearch(deps: DocSearchDeps = defaultDeps): Capability {
@@ -957,7 +994,15 @@ export function createDocSearch(deps: DocSearchDeps = defaultDeps): Capability {
       const mixed = agentMatch.mixed || common?.mixed === true;
       // '문서 좁히기' — 고른 태그가 붙은 문서의 조각만(2026-11-23). 섞임 판정은 거르기 전에 했다(남의 근거를 거르기로 숨기지 않게)
       const tagged = carry.docTags?.length ? carry.docTags : null;
-      const agentChunks = mixed ? [] : tagged ? keepTaggedChunks(agentMatched, carry.docs, tagged) : agentMatched;
+      // 부서 제한 문서(2026-12-15) — 묻는 사람의 부서 계통 밖이면 근거로 쓰지 않는다(글도 모델에게 보내지 않음). 거르기도 섞임 판정 뒤에
+      const hidden = await hiddenDocumentIds(deps, ctx, carry.docs, log);
+      const visibleMatched = hidden.size ? agentMatched.filter((c) => !hidden.has(c.documentId.toLowerCase())) : agentMatched;
+      // 근거 목록에서 이미 빠진 조각(읽는 중·실패 상태 문서)도 글은 묶음에 남으므로 — 숨길 문서의 조각이 하나라도 오면 받아들인 블록만 싣는다
+      const hiddenRemoved = hidden.size > 0 && (carry.result?.sources ?? []).some((src) => {
+        const id = src && typeof src.filename === 'string' ? documentIdFromNodaFilename(src.filename) : null;
+        return !!id && hidden.has(id.toLowerCase());
+      });
+      const agentChunks = mixed ? [] : tagged ? keepTaggedChunks(visibleMatched, carry.docs, tagged) : visibleMatched;
       const commonChunks = mixed ? [] : (common?.chunks ?? []);
       const found = [...agentChunks, ...commonChunks];
 
@@ -966,7 +1011,8 @@ export function createDocSearch(deps: DocSearchDeps = defaultDeps): Capability {
       let pastChunks: RetrievedChunk[] = [];
       if (basis && basis < kstToday() && !mixed && deps.readOriginal) {
         const want = tagged ? new Set(tagged.map((t) => t.toLocaleLowerCase('ko'))) : null;
-        const pool = want ? carry.docs.filter((d) => (d.tags ?? []).some((t) => want.has(t.toLocaleLowerCase('ko')))) : carry.docs;
+        const open = hidden.size ? carry.docs.filter((d) => !hidden.has(d.id.toLowerCase())) : carry.docs;
+        const pool = want ? open.filter((d) => (d.tags ?? []).some((t) => want.has(t.toLocaleLowerCase('ko')))) : open;
         const items = await pastEditionEvidence(pool as PastEditionDoc[], basis, ctx.message, deps.readOriginal).catch(() => []);
         const base = Math.max(0, carry.result ? maxCitationNumber(carry.result) : 0, common ? maxCitationNumber(common.shifted) : 0, ...found.map((c) => c.n ?? 0));
         pastChunks = items.map((e, i) => ({
@@ -993,7 +1039,7 @@ export function createDocSearch(deps: DocSearchDeps = defaultDeps): Capability {
         // 비서 묶음은 S4 그대로 통째로 싣되, 대신된 옛 판 조각이 있었으면 받아들인 조각의 블록만(옛 규정 글이 모델에게 가지 않게)
         context: carry.result
           ? stripNodaPrefixes(
-              agentMatch.superseded || tagged
+              agentMatch.superseded || tagged || hiddenRemoved
                 ? keepContextBlocks(carry.result.context, new Set(agentChunks.map((c) => c.n).filter((n): n is number => typeof n === 'number')))
                 : carry.result.context
             )

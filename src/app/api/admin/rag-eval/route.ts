@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
     const { results, nodaFailures } = await runRagEval({ rows: parsed.rows, answers, concurrency: CONCURRENCY, budgetMs: BUDGET_MS }, {
       ...(toolSetup && answerWithToolsOf ? { answerWithTools: answerWithToolsOf(toolSetup, logAnswerUsage) } : {}),
       // 비서는 요청자 기관의 것이다(evaluableAgent) — 기관 유형으로 공통 자료실도 대화처럼 찾는다
-      prepare: (query) => prepareLikeChat({ agentId: agent.id, organizationId: orgId, query }),
+      prepare: (query) => prepareLikeChat({ agentId: agent.id, organizationId: orgId, query, viewerDepartmentId: actor.departmentId }),
       complete,
       logUsage: logAnswerUsage,
       logJudgeUsage: (usage) => writeUsageLog({

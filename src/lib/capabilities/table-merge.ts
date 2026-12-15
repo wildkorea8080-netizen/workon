@@ -64,7 +64,7 @@ export interface TableMergeDeps {
   /** 본문 불러오기. 못 불러오면 null(던지지 않는다) */
   loadExtract(ctx: TurnContext, attachment: TurnAttachment): Promise<AttachmentExtract | null>;
   /** 비서 데이터 파일 목록 — 못 읽으면 던진다. 없으면 기본(DB) */
-  listDataFiles?(organizationId: string, agentId: string): Promise<AgentDataFile[]>;
+  listDataFiles?(organizationId: string, agentId: string, viewerDepartmentId?: string): Promise<AgentDataFile[]>;
   /** 데이터 파일 하나의 표 — 던지지 않는다. 없으면 기본(저장소) */
   loadDataExtract?(organizationId: string, agentId: string, file: AgentDataFile): Promise<DataExtractResult>;
   saveFile(input: SaveGeneratedFileInput): Promise<GeneratedFileRef>;
@@ -459,7 +459,7 @@ export function createTableMerge(deps: TableMergeDeps): Capability {
       let unread = false;
       if (ctx.capabilities.table_merge?.agent_documents === true) {
         try {
-          files = await listDataFiles(ctx.organizationId, ctx.agentId);
+          files = await listDataFiles(ctx.organizationId, ctx.agentId, ctx.departmentId);
         } catch (e) {
           unread = true;
           await deps.logFailure({

@@ -135,6 +135,6 @@ describe('저장·화면', () => {
     expect(chat).toContain("basis_date: !skipDocuments && req.basisDate ? req.basisDate : undefined,");
     expect(chat).toContain('aria-label="적용 기준일"');
     expect(readFileSync('src/components/chat/MessageBubble.tsx', 'utf8')).toContain('{basisDateNote(basisDate)}');
-    expect(readFileSync('src/lib/capabilities/doc-search.ts', 'utf8')).toContain(".select('id, title, file_name, noda_status, replaces_id, effective_from, tags, storage_path')");
+    expect(readFileSync('src/lib/capabilities/doc-search.ts', 'utf8')).toContain(".select('id, title, file_name, noda_status, replaces_id, effective_from, tags, storage_path, visibility, department_id'");
   });
 });

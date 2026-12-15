@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import SourcePanel, { type SourceDocAccess } from '@/components/chat/SourcePanel';
-import { citationNumber, linkCitations, sourceLocationLabel, sourceNumber, sourceTitleLabel } from '@/components/chat/source-label';
-import { answerCopyMarkdown } from '@/components/chat/conversation-copy';
+import { citationNumber, linkCitations, sourceChipLabel, sourceNumber } from '@/components/chat/source-label';
+import { answerCopyMarkdown, citedNumbers } from '@/components/chat/conversation-copy';
+import { ANSWER_MARKDOWN_COMPONENTS, fixKoreanEmphasis } from '@/components/chat/answer-markdown';
 import { copyAnswer } from '@/lib/answer-copy';
 import { isImeComposing } from '@/lib/ime';
 import { themeStyle } from '@/lib/theme-color';
@@ -312,6 +313,7 @@ export default function StaffAskChat() {
                         <ReactMarkdown
                           remarkPlugins={[remarkGfm]}
                           components={{
+                            ...ANSWER_MARKDOWN_COMPONENTS,
                             a: ({ href, children }) => {
                               const cite = citationNumber(href);
                               const src = cite !== null ? byNumber.get(cite) : undefined;
@@ -326,20 +328,28 @@ export default function StaffAskChat() {
                             },
                           }}
                         >
-                          {linkCitations(t.answer, new Set(byNumber.keys()))}
+                          {linkCitations(fixKoreanEmphasis(t.answer), new Set(byNumber.keys()))}
                         </ReactMarkdown>
                       </div>
-                      {t.chunks.length > 0 ? (
-                        <div className="mt-3 flex flex-wrap gap-1.5">
-                          {t.chunks.map((c) => (
-                            <button key={`${sourceNumber(c)}-${c.documentId}`} type="button" onClick={() => setSource(c as RetrievedChunk)} className="max-w-full truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-[12px] text-slate-700 hover:border-ws-accent/40">
-                              [{sourceNumber(c)}] {sourceTitleLabel(c)} · {sourceLocationLabel(c)}
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-[12px] text-slate-500">문서에서 근거를 찾지 못한 답입니다.</p>
-                      )}
+                      {(() => {
+                        // 답이 인용한 근거만 칩으로(2026-12-15) — 찾은 조각을 다 늘어놓으면 '찾지 못했습니다' 답에도 근거가 붙어 보였다
+                        if (t.chunks.length === 0) return <p className="mt-2 text-[12px] text-slate-500">문서에서 근거를 찾지 못한 답입니다.</p>;
+                        const cited = citedNumbers(t.answer, t.chunks);
+                        const chip = (c: StaffChunk) => (
+                          <button key={`${sourceNumber(c)}-${c.documentId}`} type="button" onClick={() => setSource(c as RetrievedChunk)} className="max-w-full truncate rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-left text-[12px] text-slate-700 hover:border-ws-accent/40">
+                            [{sourceNumber(c)}] {sourceChipLabel(c)}
+                          </button>
+                        );
+                        if (cited.length > 0) {
+                          return <div className="mt-3 flex flex-wrap gap-1.5">{cited.map((n) => byNumber.get(n)).filter((c): c is StaffChunk => !!c).map(chip)}</div>;
+                        }
+                        return (
+                          <details className="mt-2 text-[12px] text-slate-500">
+                            <summary className="cursor-pointer select-none hover:text-ws-accent">답에 인용한 문서가 없습니다 · 찾아본 문서 {t.chunks.length}개 보기</summary>
+                            <div className="mt-2 flex flex-wrap gap-1.5">{t.chunks.map(chip)}</div>
+                          </details>
+                        );
+                      })()}
                       {t.unverified.length > 0 && <p className="mt-2 text-[12px] text-amber-700">{NUMBER_CHECK_NOTE(t.unverified)}</p>}
                       {t.weekdayNote && <p className="mt-1 text-[12px] text-amber-700">{t.weekdayNote}</p>}
                       <div className="mt-2 flex flex-wrap gap-3 text-[12px] text-slate-500">

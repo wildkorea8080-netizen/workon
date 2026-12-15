@@ -20,6 +20,7 @@ function deps(docCounts: StaffAdminDeps['docCounts']) {
     loadSettings: async () => null as StaffSettingsDbRow | null,
     loadOrgAgents: async () => [agent(RULE, '기관 규정 안내 비서'), agent(OTHER, '복무 비서')],
     countToday: async () => 0,
+    countResults: async () => ({ answered: 0, noSource: 0, unfinished: 0, rejected: 0, unavailable: 0 }),
     docCounts: async (ids) => { asked.push(ids); return docCounts(ids); },
     upsert: async () => {},
     now: () => Date.parse('2026-12-15T03:00:00Z'),
@@ -63,9 +64,19 @@ describe('운영 의존 — 지금 판만 센다', () => {
 
 describe('화면', () => {
   const ui = readFileSync('src/components/admin/StaffAskPanel.tsx', 'utf8');
-  it('고른 비서에 읽힌 규정 파일이 없으면 까닭을 알린다', () => {
-    expect(ui).toMatch(/STAFF_ASK_NO_DOCS_WARNING/);
-    expect(ui).toMatch(/docs\.ready === 0/);
+  it('고른 비서에 읽힌 규정 파일이 없으면 까닭을 알리고 문서 관리로 잇는다', () => {
+    expect(ui).toMatch(/staffAskDocsWarning\(a\.docs\)/);
+    expect(ui).toMatch(/href="\/admin\/documents"/);
     expect(ui).toMatch(/확인 못 함/);
+    // 저장 단추는 2번 칸과 멀다 — 켜려는데 읽힌 파일이 없는 비서를 골랐으면 단추 위에도 알린다
+    expect(ui).toMatch(/enabled && loaded\.choices\.some\(\(c\) => agentIds\.includes\(c\.id\) && staffAskDocsWarning\(c\.docs\)\)/);
+  });
+  it('경고는 읽는 중·못 읽음·없음을 가른다(읽힌 파일이 있거나 모르면 없음)', async () => {
+    const { staffAskDocsWarning } = await import('@/lib/staff-ask/spec');
+    expect(staffAskDocsWarning({ ready: 0, reading: 2, failed: 1 })).toMatch(/2개를 읽는 중/);
+    expect(staffAskDocsWarning({ ready: 0, reading: 0, failed: 1 })).toMatch(/읽지 못한 규정 파일만/);
+    expect(staffAskDocsWarning({ ready: 0, reading: 0, failed: 0 })).toMatch(/아직 규정 파일이 없어/);
+    expect(staffAskDocsWarning({ ready: 1, reading: 0, failed: 3 })).toBeNull();
+    expect(staffAskDocsWarning(null)).toBeNull();
   });
 });

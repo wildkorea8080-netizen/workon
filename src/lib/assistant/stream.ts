@@ -645,7 +645,7 @@ async function runTurn(turn: PreparedTurn, rawSend: SendEvent, deps: StreamTurnD
   // 숫자 근거 다시 찾기(2026-11-08) — 문서 근거로 답한 대화 턴에서 확인되지 않은 숫자가 든 문장으로 같은 문서 찾기를 한 번 더(모델 호출 없음, 5초까지).
   // 다시 찾은 근거 글에 그 숫자가 있으면 '다시 찾아 확인'으로 옮긴다. 답변은 고치지 않는다
   if (numberCheck && turn.chunks.length > 0 && !turn.documentsSkipped && appRecords.length === 0 && !result.stopped) {
-    const search = deps.searchDocs ?? ((query: string) => searchLikeChat({ agentId: turn.ctx.agentId, organizationId: turn.ctx.organizationId, query }));
+    const search = deps.searchDocs ?? ((query: string) => searchLikeChat({ agentId: turn.ctx.agentId, organizationId: turn.ctx.organizationId, query, viewerDepartmentId: turn.ctx.departmentId }));
     const research = await researchNumbers({ answer: result.text, unverified: numberCheck.unverified, search });
     if (research.rechecked.length) numberCheck = { unverified: research.unverified, rechecked: research.rechecked };
   }

@@ -1,13 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { requestJson, serverErrorText } from '@/lib/ok-json';
 import { useInFlight } from '@/lib/use-in-flight';
-import { STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, STAFF_ASK_NO_DOCS_WARNING } from '@/lib/staff-ask/spec';
+import { STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, staffAskDocsWarning, staffRecentNote, type StaffRecent } from '@/lib/staff-ask/spec';
 
 type Loaded = {
   enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number; defaultMissing: boolean;
   choices: { id: string; name: string; description: string | null; docs: { ready: number; reading: number; failed: number } | null }[]; canManage: boolean;
+  recent: StaffRecent | null;
 };
 
 /**
@@ -133,7 +135,9 @@ export default function StaffAskPanel() {
                   <span>
                     <span className="font-medium text-slate-800">{a.name}</span>{a.description && <span className="block text-xs text-slate-500">{a.description}</span>}
                     <span className="block text-xs text-slate-500">{docsLabel(a.docs)}</span>
-                    {agentIds.includes(a.id) && a.docs && a.docs.ready === 0 && <span className="block text-xs text-amber-700">{STAFF_ASK_NO_DOCS_WARNING}</span>}
+                    {agentIds.includes(a.id) && staffAskDocsWarning(a.docs) && (
+                      <span className="block text-xs text-amber-700">{staffAskDocsWarning(a.docs)} <Link href="/admin/documents" className="font-semibold underline">문서 관리로</Link></span>
+                    )}
                   </span>
                 </label>
               </li>
@@ -159,10 +163,44 @@ export default function StaffAskPanel() {
             <span className="ml-2 text-xs text-slate-500">오늘 {loaded.todayCount.toLocaleString('ko-KR')}번 물었습니다.</span>
           </label>
           <p className="text-xs text-slate-500">직원 질문·답 글은 서버에 남기지 않습니다(대화는 직원 PC 브라우저에만). 사용량은 기관 예산에 잡힙니다.</p>
+          {enabled && loaded.choices.some((c) => agentIds.includes(c.id) && staffAskDocsWarning(c.docs)) && (
+            <p role="note" className="text-xs text-amber-700">고른 비서 중 아직 읽힌 규정 파일이 없는 비서가 있습니다 — 켜도 되지만 그 비서는 '문서에서 찾지 못했습니다'로만 답합니다(위 2번 안내).</p>
+          )}
           {msg && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'text-emerald-700' : 'text-red-600'}>{msg.text}</p>}
           <button type="submit" disabled={disabled} className="rounded-lg bg-ws-accent px-4 py-2 text-sm font-semibold text-white hover:bg-ws-accent-hover disabled:opacity-40">{action.running === 'save' ? '저장 중…' : '저장'}</button>
         </form>
       </section>
+
+      <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
+        <h2 className="text-base font-semibold text-slate-900">4. 최근 30일 직원 질문</h2>
+        <p className="mt-1 text-xs leading-5 text-slate-500">질문 글은 남기지 않으므로 결과별 수만 보입니다. 근거 문서를 찾지 못한 질문이 많으면 직원이 찾는 규정이 아직 올라오지 않은 것입니다.</p>
+        {loaded.recent ? (
+          <>
+            <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-5">
+              {recentItems(loaded.recent).map((it) => (
+                <div key={it.label} className="rounded-xl bg-slate-50 px-3 py-2">
+                  <dt className="text-xs text-slate-500">{it.label}</dt>
+                  <dd className="text-lg font-semibold text-slate-900">{it.value.toLocaleString('ko-KR')}</dd>
+                </div>
+              ))}
+            </dl>
+            {staffRecentNote(loaded.recent) && <p role="note" className="mt-3 text-xs text-amber-700">{staffRecentNote(loaded.recent)} <Link href="/admin/documents" className="font-semibold underline">문서 관리로</Link></p>}
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-amber-700">지금 읽지 못했습니다 — 잠시 뒤 새로 고쳐 주세요.</p>
+        )}
+      </section>
     </div>
   );
+}
+
+/** 결과 칸 — 답한 질문(근거 찾음·못 찾음)·끝까지 보내지 못함(창을 닫음 등)·필터에 막힘·서비스 오류 */
+function recentItems(r: StaffRecent): { label: string; value: number }[] {
+  return [
+    { label: '근거 문서를 찾은 답', value: r.answered },
+    { label: '근거 문서를 못 찾은 답', value: r.noSource },
+    { label: '끝까지 받지 못함', value: r.unfinished },
+    { label: '금지어·개인정보로 막힘', value: r.rejected },
+    { label: '서비스 오류', value: r.unavailable },
+  ];
 }

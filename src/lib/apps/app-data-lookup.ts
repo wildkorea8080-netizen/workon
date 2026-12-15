@@ -65,7 +65,7 @@ export function readSpecAnswer(text: string): { spec: unknown } | { none: string
 }
 
 export interface AppDataLookupDeps {
-  listFiles: (organizationId: string, agentId: string) => Promise<AgentDataFile[]>;
+  listFiles: (organizationId: string, agentId: string, viewerDepartmentId?: string) => Promise<AgentDataFile[]>;
   loadExtract: (organizationId: string, agentId: string, file: AgentDataFile) => Promise<DataExtractResult>;
   complete: typeof llmComplete;
 }
@@ -73,7 +73,7 @@ const defaultDeps: AppDataLookupDeps = { listFiles: listAgentDataFiles, loadExtr
 
 export interface AppDataLookupArgs {
   /** 이 턴의 기관·비서와 능력(기관 범위를 거친 것) */
-  ctx: { organizationId: string; agentId: string; capabilities: { table_merge?: { agent_documents?: true } } };
+  ctx: { organizationId: string; agentId: string; /** 묻는 사람 부서 — 부서 제한 데이터 파일을 가른다(2026-12-15) */ departmentId?: string; capabilities: { table_merge?: { agent_documents?: true } } };
   /** 실행의 모델(기관 정책을 거친 것) */
   model: string;
   /** 실행의 누적 사용량 — 제자리에서 더한다(던져도 쓴 만큼 남는다) */
@@ -90,7 +90,7 @@ export function appDataTableRunner(args: AppDataLookupArgs): AppDataTableRunner 
   const deps: AppDataLookupDeps = { ...defaultDeps, ...(args.deps ?? {}) };
   let filesOnce: Promise<AgentDataFile[] | null> | null = null;
   const extracts = new Map<string, Promise<DataExtractResult>>();
-  const files = () => (filesOnce ??= deps.listFiles(args.ctx.organizationId, args.ctx.agentId).catch(() => null));
+  const files = () => (filesOnce ??= deps.listFiles(args.ctx.organizationId, args.ctx.agentId, args.ctx.departmentId ?? '').catch(() => null));
   const extractOf = (file: AgentDataFile) => {
     let hit = extracts.get(file.ref);
     if (!hit) {

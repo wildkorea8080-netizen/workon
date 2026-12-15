@@ -37,6 +37,6 @@ describe('앞 질문과 묶어 다시 찾기', () => {
     const route = readFileSync('src/app/api/messages/[id]/revise/route.ts', 'utf8');
     expect(route).toContain(".select('content, source_references, created_at')");
     expect(route).toContain(".lt('created_at', before)");
-    expect(route).toContain('prepareLikeChat({ agentId, organizationId: orgId, query, ...(previousQuestion ? { previousQuestion } : {}) })');
+    expect(route).toContain('prepareLikeChat({ agentId, organizationId: orgId, query, viewerDepartmentId, ...(previousQuestion ? { previousQuestion } : {}) })');
   });
 });

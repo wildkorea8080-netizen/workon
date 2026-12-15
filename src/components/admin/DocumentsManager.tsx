@@ -8,6 +8,7 @@ import {
 } from '@/lib/file-types';
 import type { Document, Agent } from '@/lib/db';
 import { uploadReferenceDocument, startReading, type DocumentUploadStage } from '@/lib/document-upload-client';
+import { MAX_BATCH_UPLOAD_FILES, addPickedFiles, batchUploadMessages, uploadInTurn } from '@/lib/document-batch-upload';
 import { isInForce, kstToday } from '@/lib/edition-dates';
 import EditionCompareModal, { compareEndpoint } from '@/components/admin/EditionCompareModal';
 import DocumentReferencesModal from '@/components/admin/DocumentReferencesModal';
@@ -49,7 +50,7 @@ type DocumentRow = Document & { kick?: boolean };
 /** 읽는 중인 문서가 있으면 앞 응답을 받은 뒤 이만큼 쉬고 목록을 다시 부른다 */
 const POLL_INTERVAL_MS = 5_000;
 
-/** 읽기 상태 칩. ready·NULL(옛 문서)은 표시 없음 */
+/** 읽기 상태 칩. ready는 '읽음'(2026-12-15 — 표시가 없어 답에 쓰이는지 알 수 없었다), NULL(옛 문서)은 표시 없음 */
 function ReadStatusChip({ doc }: { doc: DocumentRow }) {
   switch (doc.noda_status) {
     case 'reading':
@@ -68,6 +69,8 @@ function ReadStatusChip({ doc }: { doc: DocumentRow }) {
       );
     case 'deleting':
       return <span className="text-xs px-2 py-0.5 rounded font-medium bg-amber-100 text-amber-800">삭제 대기</span>;
+    case 'ready':
+      return <span className="text-xs px-2 py-0.5 rounded font-medium bg-emerald-100 text-emerald-800">읽음 — 답의 근거로 씀</span>;
     case 'retired':
       return <span className="text-xs px-2 py-0.5 rounded font-medium bg-slate-200 text-slate-700">지난 판 — 근거로 쓰지 않음</span>;
     default:
@@ -81,7 +84,8 @@ export default function DocumentsManager() {
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadForm, setUploadForm] = useState({
-    file:     null as File | null,
+    // 여러 파일을 한 번에(2026-12-15) — 하나일 때만 제목·바꿀 옛 판을 쓴다
+    files:    [] as File[],
     agentIds: [] as string[],
     title:    '',
     // 규정·매뉴얼 대부분은 전 직원 공통이라 기관 전체가 기본
@@ -91,6 +95,15 @@ export default function DocumentsManager() {
     effectiveFrom: '',
   });
   const [statusMessage, setStatusMessage] = useState('');
+  const [batchProgress, setBatchProgress] = useState<{ done: number; total: number } | null>(null);
+  const pickFiles = (picked: File[]) => {
+    if (!picked.length) return;
+    setUploadForm((prev) => {
+      const { files, dropped } = addPickedFiles(prev.files, picked);
+      if (dropped) setErrorMessage(`한 번에 ${MAX_BATCH_UPLOAD_FILES}개까지 올릴 수 있어 ${dropped}개는 넣지 않았습니다. 이번 것을 올린 뒤 다시 골라 주세요.`);
+      return { ...prev, files };
+    });
+  };
   const [errorMessage, setErrorMessage] = useState('');
   // 처음 읽기에서 못 읽은 것 — '아직 업로드된 문서가 없습니다'·'등록된 비서가 없습니다'와 가른다(2026-11-20).
   // 조작마다 지워지는 `errorMessage`와 따로 둔다. 다시 읽기(주기)가 성공하면 문서 쪽은 풀린다
@@ -288,7 +301,7 @@ export default function DocumentsManager() {
     setStatusMessage('');
     setErrorMessage('');
 
-    if (!uploadForm.file) {
+    if (uploadForm.files.length === 0) {
       setErrorMessage('파일을 선택해주세요.');
       return;
     }
@@ -298,35 +311,38 @@ export default function DocumentsManager() {
       return;
     }
 
+    const single = uploadForm.files.length === 1;
     setUploading(true);
     setUploadStage('uploading');
     try {
-      const result = await uploadReferenceDocument(
-        uploadForm.file,
+      const result = await uploadInTurn(uploadForm.files, (file) => uploadReferenceDocument(
+        file,
         {
           agentIds: uploadForm.agentIds,
-          title: uploadForm.title.trim() || undefined,
+          // 제목·바꿀 옛 판은 파일 하나일 때만 — 여러 개면 파일 이름이 제목
+          title: single ? uploadForm.title.trim() || undefined : undefined,
           visibility: uploadForm.visibility,
-          replacesId: uploadForm.agentIds.length === 1 ? uploadForm.replacesId || undefined : undefined,
+          replacesId: single && uploadForm.agentIds.length === 1 ? uploadForm.replacesId || undefined : undefined,
           effectiveFrom: uploadForm.effectiveFrom || undefined,
         },
         setUploadStage
-      );
-      if (!result.ok) {
-        setErrorMessage(result.message);
-        return;
-      }
+      ), (done, total) => setBatchProgress(total > 1 ? { done, total } : null));
 
       // 읽기는 기다리지 않고 건다 — 목록이 '읽는 중'을 보여 주고 다 읽으면 바뀐다
-      startReading(result.documentIds);
-      setStatusMessage('문서를 올렸습니다. 읽는 중입니다 — 다 읽으면 비서가 찾을 수 있습니다.');
-      setUploadForm({ file: null, agentIds: [], title: '', visibility: 'organization', replacesId: '', effectiveFrom: '' });
-      loadData();
+      if (result.documentIds.length) startReading(result.documentIds);
+      const msg = batchUploadMessages(result);
+      if (msg.ok) setStatusMessage(msg.ok);
+      if (msg.failed) setErrorMessage(msg.failed);
+      // 못 올린 파일은 남겨 다시 올릴 수 있게, 고른 비서·공개 범위는 그대로(같은 비서에 이어 올리는 일이 많다)
+      const failedNames = new Set(result.failed.map((f) => f.name));
+      setUploadForm((prev) => ({ ...prev, files: prev.files.filter((f) => failedNames.has(f.name)), title: '', replacesId: '', effectiveFrom: '' }));
+      if (result.uploaded) loadData();
     } catch (err) {
       setErrorMessage(actionErrorText(err, '업로드 중 오류가 발생했습니다.'));
     } finally {
       setUploading(false);
       setUploadStage(null);
+      setBatchProgress(null);
     }
   };
 
@@ -452,15 +468,15 @@ export default function DocumentsManager() {
             <label className="block text-sm font-medium text-slate-700">바꿀 옛 판 (개정본일 때)
               <select
                 aria-label="바꿀 옛 판"
-                value={uploadForm.agentIds.length === 1 ? uploadForm.replacesId : ''}
-                disabled={uploadForm.agentIds.length !== 1}
+                value={uploadForm.agentIds.length === 1 && uploadForm.files.length <= 1 ? uploadForm.replacesId : ''}
+                disabled={uploadForm.agentIds.length !== 1 || uploadForm.files.length > 1}
                 onChange={(e) => setUploadForm((prev) => ({ ...prev, replacesId: e.target.value }))}
                 className="mt-1 w-full px-3 py-2 border border-slate-300 rounded-md text-sm font-normal disabled:bg-slate-50"
               >
                 <option value="">없음(새 문서)</option>
                 {replaceCandidates(documents, uploadForm.agentIds).map((d) => <option key={d.id} value={d.id}>{d.title || d.file_name}</option>)}
               </select>
-              <span className="mt-1 block text-xs font-normal text-slate-500">{uploadForm.agentIds.length === 1 ? '새 판이 읽힌 뒤에 옛 판을 지난 판으로 내립니다(읽기에 실패하면 옛 판을 계속 씁니다).' : '비서를 하나만 고르면 고를 수 있습니다.'}</span>
+              <span className="mt-1 block text-xs font-normal text-slate-500">{uploadForm.files.length > 1 ? '파일을 하나만 고르면 고를 수 있습니다(개정본은 하나씩).' : uploadForm.agentIds.length === 1 ? '새 판이 읽힌 뒤에 옛 판을 지난 판으로 내립니다(읽기에 실패하면 옛 판을 계속 씁니다).' : '비서를 하나만 고르면 고를 수 있습니다.'}</span>
             </label>
             <label className="block text-sm font-medium text-slate-700">시행일 (선택)
               <input
@@ -478,10 +494,11 @@ export default function DocumentsManager() {
             <label className="block text-sm font-medium text-slate-700 mb-1">문서 제목 (선택사항)</label>
             <input
               type="text"
-              value={uploadForm.title}
+              value={uploadForm.files.length > 1 ? '' : uploadForm.title}
+              disabled={uploadForm.files.length > 1}
               onChange={(e) => setUploadForm(prev => ({ ...prev, title: e.target.value }))}
-              className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-slate-500"
-              placeholder="문서 제목을 입력하세요"
+              className="w-full px-3 py-2 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-slate-500 focus:border-slate-500 disabled:bg-slate-50"
+              placeholder={uploadForm.files.length > 1 ? '여러 파일을 올리면 파일 이름이 제목이 됩니다' : '문서 제목을 입력하세요'}
             />
           </div>
 
@@ -511,26 +528,25 @@ export default function DocumentsManager() {
 
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1">파일 선택 *</label>
-            {uploadForm.file ? (
+            {uploadForm.files.length > 0 ? (
               <div className="p-4 border-2 border-dashed border-ws-accent/40 bg-ws-accent-soft rounded-md">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <svg className="w-6 h-6 text-ws-accent-text" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                    </svg>
-                    <div>
-                      <p className="font-medium text-ws-accent-text">{uploadForm.file.name}</p>
-                      <p className="text-sm text-ws-accent-text">{formatFileSize(uploadForm.file.size)}</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setUploadForm(prev => ({ ...prev, file: null }))}
-                    className="text-ws-accent-text hover:text-ws-accent-text"
-                  >
-                    변경
-                  </button>
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-sm font-medium text-ws-accent-text">고른 파일 {uploadForm.files.length}개{uploadForm.files.length > 1 ? ' — 차례로 올립니다' : ''}</p>
+                  <label className="cursor-pointer text-sm text-ws-accent-text underline">
+                    더 고르기
+                    <input type="file" multiple accept={UPLOAD_ACCEPT_ATTRIBUTE} className="hidden" disabled={uploading}
+                      onChange={(e) => { pickFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+                  </label>
                 </div>
+                <ul className="mt-2 max-h-48 space-y-1 overflow-y-auto">
+                  {uploadForm.files.map((f) => (
+                    <li key={`${f.name}-${f.size}`} className="flex items-center justify-between gap-2 text-sm text-ws-accent-text">
+                      <span className="min-w-0 truncate">{f.name} <span className="text-xs">({formatFileSize(f.size)})</span></span>
+                      <button type="button" disabled={uploading} onClick={() => setUploadForm(prev => ({ ...prev, files: prev.files.filter((x) => x !== f) }))}
+                        className="shrink-0 text-xs underline disabled:opacity-40" aria-label={`${f.name} 빼기`}>빼기</button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             ) : (
               <div>
@@ -543,8 +559,7 @@ export default function DocumentsManager() {
                   onDrop={(e) => {
                     e.preventDefault();
                     setDragging(false);
-                    const dropped = e.dataTransfer.files[0];
-                    if (dropped) setUploadForm(prev => ({ ...prev, file: dropped }));
+                    pickFiles(Array.from(e.dataTransfer.files));
                   }}
                 >
                   <div className="text-center pointer-events-none">
@@ -552,7 +567,7 @@ export default function DocumentsManager() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3v-6" />
                     </svg>
                     <p className="font-medium text-slate-700">
-                      {dragging ? '파일을 놓으세요' : '클릭 또는 드래그앤드롭'}
+                      {dragging ? '파일을 놓으세요' : `클릭 또는 드래그앤드롭 — 여러 파일을 한 번에(${MAX_BATCH_UPLOAD_FILES}개까지)`}
                     </p>
                     <p className="text-xs text-slate-500 mt-1">
                       {UPLOAD_FORMATS_LABEL} (최대 {MAX_UPLOAD_SIZE_LABEL})                    </p>
@@ -569,8 +584,9 @@ export default function DocumentsManager() {
                   </div>
                   <input
                     type="file"
+                    multiple
                     accept={UPLOAD_ACCEPT_ATTRIBUTE}
-                    onChange={(e) => setUploadForm(prev => ({ ...prev, file: e.target.files?.[0] || null }))}
+                    onChange={(e) => { pickFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }}
                     className="hidden"
                   />
                 </label>
@@ -580,7 +596,7 @@ export default function DocumentsManager() {
 
           {uploading && (
             <p className="text-sm text-slate-600">
-              {uploadStage === 'registering' ? '문서를 등록하는 중...' : '파일을 올리는 중...'}
+              {batchProgress ? `${batchProgress.done}/${batchProgress.total}번째 파일 — ` : ''}{uploadStage === 'registering' ? '문서를 등록하는 중...' : '파일을 올리는 중...'}
             </p>
           )}
 
@@ -588,7 +604,7 @@ export default function DocumentsManager() {
             type="submit"
             // 비서나 파일이 없으면 누를 수 없게 한다. 눌린 뒤 오류를 내면
             // 무엇이 빠졌는지 한 번 더 찾아야 한다.
-            disabled={uploading || uploadForm.agentIds.length === 0 || !uploadForm.file}
+            disabled={uploading || uploadForm.agentIds.length === 0 || uploadForm.files.length === 0}
             className="w-full px-4 py-2 bg-slate-900 text-white rounded-md hover:bg-slate-800 disabled:bg-slate-400 disabled:cursor-not-allowed flex items-center justify-center space-x-2 transition-colors"
           >
             {uploading ? (

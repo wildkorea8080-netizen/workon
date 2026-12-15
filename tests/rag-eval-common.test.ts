@@ -60,13 +60,13 @@ describe('searchLikeChat — 대화와 같은 찾기', () => {
   });
   it('평가 라우트가 이 찾기를 쓴다(예전 searchAgentDocuments는 공통 자료실을 몰랐다)', () => {
     const route = readFileSync('src/app/api/admin/rag-eval/route.ts', 'utf8');
-    expect(route).toContain('prepare: (query) => prepareLikeChat({ agentId: agent.id, organizationId: orgId, query })'); // 2026-11-08 — 같은 찾기 + 대화 프롬프트 글
+    expect(route).toContain('prepare: (query) => prepareLikeChat({ agentId: agent.id, organizationId: orgId, query, viewerDepartmentId: actor.departmentId })'); // 2026-11-08 — 같은 찾기 + 대화 프롬프트 글
     expect(route).not.toContain('searchAgentDocuments');
     expect(route).toContain("summarizeRagEval(results, 'chat')");
   });
   it('단건 검색 시험도 같은 찾기 — 못 부르면 대화처럼 503, 공통 근거는 [공통]으로 보인다(2026-11-05)', () => {
     const route = readFileSync('src/app/api/rag-test/route.ts', 'utf8');
-    expect(route).toContain('await searchLikeChat({ agentId: agent.id, organizationId: actor.organizationId, query })');
+    expect(route).toContain('await searchLikeChat({ agentId: agent.id, organizationId: actor.organizationId, query, viewerDepartmentId: actor.departmentId })');
     expect(route).not.toContain('searchAgentDocuments');
     expect(route).toMatch(/if \(chunks === null\)[\s\S]{0,200}DOCUMENTS_UNAVAILABLE_MESSAGE[\s\S]{0,40}status: 503/);
     // 옛 함수는 지웠다 — 공통 자료실을 모르는 찾기가 다시 생기지 않게

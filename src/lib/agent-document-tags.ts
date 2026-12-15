@@ -9,7 +9,7 @@ export type { AgentDocTag };
 
 /** 태그별 문서 수(많은 순, 같으면 가나다). 못 읽으면 던진다 — 부르는 쪽이 503으로 */
 export async function agentDocumentTags(agentId: string): Promise<AgentDocTag[]> {
-  // 비서당 문서는 50개가 상한(MAX_AGENT_DOCUMENTS)이라 API 상한(1,000행)에 닿지 않는다
+  // 지금 판(읽힘·retired_at 없음)만 — 비서당 300개가 상한(MAX_AGENT_DOCUMENTS)이라 API 상한(1,000행)에 닿지 않는다
   const { data, error } = await supabaseAdmin
     .from('documents')
     .select('tags')

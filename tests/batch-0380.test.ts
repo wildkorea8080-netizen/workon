@@ -9,7 +9,7 @@ describe('앱 실행 결과 그리기', () => {
   it('결과는 마크다운으로 그린다', () => {
     expect(page).toContain("import ReactMarkdown from 'react-markdown';");
     expect(page).toContain("import remarkGfm from 'remark-gfm';");
-    expect(page).toContain('<ReactMarkdown remarkPlugins={[remarkGfm]}>{result}</ReactMarkdown>');
+    expect(page).toContain('<ReactMarkdown remarkPlugins={[remarkGfm]} components={ANSWER_MARKDOWN_COMPONENTS}>{fixKoreanEmphasis(result)}</ReactMarkdown>');
   });
   it('결과를 글 그대로 그리던 꼴이 돌아오지 않는다', () => {
     expect(page).not.toMatch(/whitespace-pre-wrap[^"]*">\{result \|\|/);

@@ -5,7 +5,7 @@ import { randomBytes } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { kstDay, kstDayStart } from '@/lib/kst-time';
 import { pagedRows } from '@/lib/paged-select';
-import { STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, isStaffAgentChoice, parseStaffSettings } from './spec';
+import { STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, STAFF_ASK_LOG_DAYS, isStaffAgentChoice, parseStaffSettings, type StaffRecent } from './spec';
 import { staffKeyHash, type StaffAgent } from './service';
 import { STAFF_AGENT_COLUMNS } from './deps';
 
@@ -22,6 +22,8 @@ export interface StaffAdminDeps {
   countToday(orgId: string, dayStart: string): Promise<number>;
   /** 비서마다 지금 판 규정 파일 수(읽힘·읽는 중·못 읽음) — 없는 비서는 빠져도 된다 */
   docCounts(agentIds: string[]): Promise<Map<string, StaffDocCounts>>;
+  /** since 뒤 기록의 결과별 수 — 'answering'은 stuckBefore보다 앞의 것만(아직 답하는 중인 것은 빼고) */
+  countResults(orgId: string, since: string, stuckBefore: string): Promise<StaffRecent>;
   /** 행 쓰기 — key_hash를 빼고 보내면 그 칸은 건드리지 않는다(설정 저장은 열쇠를 쓰지 않음) */
   upsert(row: Omit<StaffSettingsDbRow, 'key_hash'> & { key_hash?: string | null }): Promise<void>;
   now(): number;
@@ -36,7 +38,12 @@ export type StaffAdminView = {
   defaultMissing: boolean;
   /** docs — 못 읽었으면 null(화면은 '확인 못 함' — 0으로 보이지 않게) */
   choices: { id: string; name: string; description: string | null; docs: StaffDocCounts | null }[];
+  /** 최근 30일 결과 — 못 읽었으면 null('읽지 못함' — 0으로 보이지 않게) */
+  recent: StaffRecent | null;
 };
+
+/** 답하는 중으로 남은 줄을 '끝까지 보내지 못함'으로 볼 때까지 */
+const STUCK_AFTER_MS = 10 * 60 * 1000;
 
 const kstDayStartIso = (now: number): string => kstDayStart(kstDay(now)).toISOString();
 
@@ -56,6 +63,10 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promi
     const hit = [...counts.entries()].find(([k]) => k.toLowerCase() === id.toLowerCase());
     return hit ? hit[1] : { ready: 0, reading: 0, failed: 0 };
   };
+  const now = deps.now();
+  const recent = await Promise.resolve()
+    .then(() => deps.countResults(orgId, new Date(now - STAFF_ASK_LOG_DAYS * 24 * 60 * 60 * 1000).toISOString(), new Date(now - STUCK_AFTER_MS).toISOString()))
+    .catch(() => null);
   return {
     enabled: row?.enabled === true,
     reason: row?.enabled_reason ?? null,
@@ -66,6 +77,7 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promi
     todayCount,
     defaultMissing: !row && initial!.length === 0,
     choices: choices.map((a) => ({ id: a.id, name: a.name, description: a.description ?? null, docs: docsOf(a.id) })),
+    recent,
   };
 }
 
@@ -136,6 +148,20 @@ export function staffAdminDeps(): StaffAdminDeps {
         .eq('organization_id', orgId).gte('created_at', dayStart).in('result', ['answering', 'answered', 'no_source']);
       if (error) throw error;
       return count ?? 0;
+    },
+    async countResults(orgId, since, stuckBefore) {
+      const count = async (result: string, before?: string) => {
+        let q = supabaseAdmin.from('staff_ask_logs').select('id', { count: 'exact', head: true })
+          .eq('organization_id', orgId).eq('result', result).gte('created_at', since);
+        if (before) q = q.lt('created_at', before);
+        const { count: n, error } = await q;
+        if (error) throw error;
+        return n ?? 0;
+      };
+      const [answered, noSource, unfinished, rejected, unavailable] = await Promise.all([
+        count('answered'), count('no_source'), count('answering', stuckBefore), count('rejected'), count('unavailable'),
+      ]);
+      return { answered, noSource, unfinished, rejected, unavailable };
     },
     async docCounts(agentIds) {
       // API는 한 번에 1,000행까지만 돌려준다 — 쪽마다 끝까지 읽고, 상한에 닿았으면 모르는 것으로(덜 센 수를 내지 않음)

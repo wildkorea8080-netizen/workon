@@ -211,13 +211,14 @@ export async function checkUploadTargets(agentIdsInput: unknown, actor: ActorSco
     targets.set(id, target);
   }
 
-  // 비서당 문서 수 상한. 문서는 비서마다 한 행씩 들어가므로 선택한 비서 전부를 본다.
+  // 비서당 문서 수 상한(지금 판만 — 개정으로 내려간 지난 판은 세지 않는다). 문서는 비서마다 한 행씩 들어가므로 선택한 비서 전부를 본다.
   // 화면 검사는 표시일 뿐이고 서버가 판정한다.
   // 여러 비서의 문서를 합하면 1,000행을 넘을 수 있다 — 쪽마다 끝까지(덜 세면 상한이 안 걸린다)
   const { data: existing, error: countError } = await pagedRows<{ agent_id: string }>((a, b, w) => supabaseAdmin
     .from('documents')
     .select('agent_id', w ? { count: 'exact' } : undefined)
     .in('agent_id', agentIds)
+    .is('retired_at', null)
     .order('id')
     .range(a, b));
 
@@ -233,7 +234,7 @@ export async function checkUploadTargets(agentIdsInput: unknown, actor: ActorSco
     return {
       ok: false,
       status: 400,
-      message: `비서 하나에는 문서를 ${MAX_AGENT_DOCUMENTS}개까지 연결할 수 있습니다. 쓰지 않는 문서를 지운 뒤 다시 시도해주세요.`,
+      message: `비서 하나에는 문서를 ${MAX_AGENT_DOCUMENTS}개까지 연결할 수 있습니다(개정으로 내려간 지난 판은 세지 않음). 쓰지 않는 문서를 지운 뒤 다시 시도해주세요.`,
     };
   }
 

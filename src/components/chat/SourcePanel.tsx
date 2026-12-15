@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import SourceTextViewer from './SourceTextViewer';
 import type { RetrievedChunk } from '@/lib/db';
-import { sourceLocationLabel, sourceTitleLabel, sourceNumber, sourceOriginalHref, sourceTextHref } from './source-label';
+import { sourcePlaceLabel, sourceTitleLabel, sourceNumber, sourceOriginalHref, sourceTextHref } from './source-label';
 
 /**
  * 원본·원문을 로그인 대신 다른 자격으로 여는 창(직원 바로 묻기 0143)이 주는 길 — 주지 않으면 대화 화면 그대로
@@ -64,7 +64,7 @@ export default function SourcePanel({ source, onClose, docAccess }: SourcePanelP
         aria-modal="true"
         aria-label="답변 근거 문서"
         aria-hidden={!open}
-        className={`fixed top-0 right-0 z-50 h-full w-full sm:w-[440px] bg-white shadow-2xl border-l border-slate-200 flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0' : 'translate-x-full'}`}
+        className={`fixed top-0 right-0 z-50 h-full w-full sm:w-[440px] bg-white border-l border-slate-200 flex flex-col transition-transform duration-200 ease-out ${open ? 'translate-x-0 shadow-2xl' : 'translate-x-full invisible'}`}
       >
         {source && (
           <>
@@ -97,7 +97,7 @@ export default function SourcePanel({ source, onClose, docAccess }: SourcePanelP
 
             <div className="flex-1 overflow-y-auto px-5 py-4">
               <div className="flex items-center flex-wrap gap-1.5 text-xs text-slate-500 mb-3">
-                <span>{sourceLocationLabel(source)}</span>
+                {sourcePlaceLabel(source) && <span>{sourcePlaceLabel(source)}</span>}
                 {source.ocr && (
                   <span
                     title="원문을 글자 인식으로 읽어 숫자·글자가 다를 수 있습니다"
