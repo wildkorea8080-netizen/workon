@@ -34,6 +34,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   let brandLogo: string | null = null;
   // 기관 테마 색(0067) — 직원 화면과 같은 색으로 단추·고른 메뉴를 칠한다. 못 읽거나 없으면 기본 청록(globals.css :root)
   let themeColor: string | null = null;
+  // 규정 비서 전용(0144) — 메뉴를 줄인다. 못 읽으면 끈 것으로(화면을 줄이는 기능이라 권한은 넓어지지 않는다)
+  let regulationOnly = false;
   const departmentId = session?.user?.departmentId;
   if (departmentId) {
     const { data: dept } = await supabaseAdmin
@@ -44,12 +46,13 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     if (dept?.organization_id) {
       const { data: org } = await supabaseAdmin
         .from('organizations')
-        .select('name, logo_url, theme_color')
+        .select('name, logo_url, theme_color, regulation_only')
         .eq('id', dept.organization_id)
         .maybeSingle();
       if (org?.name) brandName = org.name;
       if (org?.logo_url) brandLogo = `/api/branding/logo?org=${dept.organization_id}`;
       if (typeof org?.theme_color === 'string') themeColor = org.theme_color;
+      regulationOnly = org?.regulation_only === true;
     }
   }
 
@@ -63,7 +66,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       {isImpersonating && <ImpersonateBanner orgName={orgName} />}
 
       {/* 대리 접근 중이면 띠(52px) 아래로 민다 — 사이드바·작은 화면 막대는 AdminSidebar가, 넓은 화면 콘텐츠는 아래가 */}
-      <AdminSidebar brandName={brandName} brandLogo={brandLogo} email={session?.user?.email ?? ''} isImpersonating={isImpersonating} />
+      <AdminSidebar brandName={brandName} brandLogo={brandLogo} email={session?.user?.email ?? ''} isImpersonating={isImpersonating} regulationOnly={regulationOnly} />
 
       {/* 우측 콘텐츠 */}
       <div className={`flex min-w-0 flex-1 flex-col overflow-hidden ${isImpersonating ? 'md:mt-[52px]' : ''}`}>

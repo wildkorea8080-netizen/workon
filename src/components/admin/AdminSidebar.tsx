@@ -7,18 +7,26 @@ import WorkspaceIcon from '@/components/work/WorkspaceIcon';
 import { ADMIN_NAV, isAdminNavActive } from '@/components/admin/AdminNav';
 import { readSidebarCollapsed, writeSidebarCollapsed } from '@/lib/sidebar-pref';
 import { brandInitial } from '@/lib/branding';
+import { useSession } from 'next-auth/react';
+import { REGULATION_ONLY_ADMIN_HOME, regulationOnlyNav } from '@/lib/regulation-only';
+import { signOutEverywhere } from '@/lib/sso-logout-client';
 
 /**
  * 관리자 포털 틀의 메뉴(2026-11-27) — 직원 화면(업무 틀 WorkShell)과 같은 밝은 사이드바·기관 테마 색.
  * 넓은 화면은 왼쪽 사이드바(접기는 직원 화면과 같은 기억), 768px 미만은 위쪽 막대 + 가로 탭.
  * 예전엔 짙은 남색 사이드바에 흰 판 로고라 직원 화면과 다른 제품처럼 보였고, 작은 화면 처리가 없었다
  */
-export default function AdminSidebar({ brandName, brandLogo, email, isImpersonating }: {
+export default function AdminSidebar({ brandName, brandLogo, email, isImpersonating, regulationOnly = false }: {
   brandName: string;
   brandLogo: string | null;
   email: string;
   isImpersonating: boolean;
+  /** 규정 비서 전용 기관(0144) — 메뉴를 줄이고 '업무 화면으로' 대신 로그아웃 */
+  regulationOnly?: boolean;
 }) {
+  const nav = regulationOnlyNav(ADMIN_NAV, regulationOnly);
+  const home = regulationOnly ? REGULATION_ONLY_ADMIN_HOME : '/admin';
+  const { data: session } = useSession();
   const pathname = usePathname() ?? '/admin';
   // 서버 렌더링과 어긋나지 않게 펼친 채로 그리고 마운트 뒤 이 브라우저에 기억한 값을 읽는다
   const [collapsed, setCollapsed] = useState(false);
@@ -36,7 +44,7 @@ export default function AdminSidebar({ brandName, brandLogo, email, isImpersonat
       {/* 작은 화면 — 위쪽 막대와 가로 탭 */}
       <div className={`md:hidden flex-shrink-0 border-b border-[#E9EBF2] bg-white ${isImpersonating ? 'mt-[52px]' : ''}`}>
         <div className="flex items-center justify-between gap-3 px-4 pt-3">
-          <Link href="/admin" className="flex min-w-0 items-center gap-2">
+          <Link href={home} className="flex min-w-0 items-center gap-2">
             {brandLogo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={brandLogo} alt={brandName} className="h-8 max-w-[160px] object-contain object-left" />
@@ -48,10 +56,14 @@ export default function AdminSidebar({ brandName, brandLogo, email, isImpersonat
             )}
             <span className="whitespace-nowrap text-[12px] text-slate-400">관리자 포털</span>
           </Link>
-          <Link href="/" className="whitespace-nowrap text-[13px] font-medium text-ws-accent-text">업무 화면으로</Link>
+          {regulationOnly ? (
+            <button type="button" onClick={() => void signOutEverywhere('/login', session?.user?.sso)} className="whitespace-nowrap text-[13px] font-medium text-ws-accent-text">로그아웃</button>
+          ) : (
+            <Link href="/" className="whitespace-nowrap text-[13px] font-medium text-ws-accent-text">업무 화면으로</Link>
+          )}
         </div>
         <nav aria-label="관리자 메뉴" className="flex gap-1 overflow-x-auto px-4 py-2">
-          {ADMIN_NAV.map((item) => {
+          {nav.map((item) => {
             const active = isAdminNavActive(item, pathname);
             return (
               <Link
@@ -73,7 +85,7 @@ export default function AdminSidebar({ brandName, brandLogo, email, isImpersonat
         data-collapsed={collapsed ? 'true' : undefined}
       >
         <div className={`flex pb-3 pt-1 ${collapsed ? 'flex-col items-center gap-2' : 'items-center justify-between gap-2 pl-1'}`}>
-          <Link href="/admin" aria-label={`${brandName} 관리자 포털`} title={collapsed ? brandName : undefined} className="flex min-w-0 flex-col rounded-lg hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-accent">
+          <Link href={home} aria-label={`${brandName} 관리자 포털`} title={collapsed ? brandName : undefined} className="flex min-w-0 flex-col rounded-lg hover:opacity-80 focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-accent">
             <span className="flex min-w-0 items-center gap-2">
               {brandLogo && !collapsed ? (
                 // 가로로 긴 CI가 흔해 사이드바 너비만큼 준다. 접으면 첫 글자 칸만
@@ -101,7 +113,7 @@ export default function AdminSidebar({ brandName, brandLogo, email, isImpersonat
         </div>
 
         <nav aria-label="관리자 메뉴" className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1">
-          {ADMIN_NAV.map((item) => {
+          {nav.map((item) => {
             const active = isAdminNavActive(item, pathname);
             return (
               <Link
@@ -132,14 +144,26 @@ export default function AdminSidebar({ brandName, brandLogo, email, isImpersonat
               </span>
             )}
           </div>
-          <Link
-            href="/"
-            aria-label={collapsed ? '업무 화면으로' : undefined}
-            title={collapsed ? '업무 화면으로' : undefined}
-            className={`flex items-center rounded-xl py-2 text-[13px] text-slate-500 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-accent ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'}`}
-          >
-            <WorkspaceIcon name="home" />{!collapsed && '업무 화면으로'}
-          </Link>
+          {regulationOnly ? (
+            <button
+              type="button"
+              onClick={() => void signOutEverywhere('/login', session?.user?.sso)}
+              aria-label={collapsed ? '로그아웃' : undefined}
+              title={collapsed ? '로그아웃' : undefined}
+              className={`flex items-center rounded-xl py-2 text-[13px] text-slate-500 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-accent ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'}`}
+            >
+              <WorkspaceIcon name="arrow" />{!collapsed && '로그아웃'}
+            </button>
+          ) : (
+            <Link
+              href="/"
+              aria-label={collapsed ? '업무 화면으로' : undefined}
+              title={collapsed ? '업무 화면으로' : undefined}
+              className={`flex items-center rounded-xl py-2 text-[13px] text-slate-500 hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-ws-accent ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'}`}
+            >
+              <WorkspaceIcon name="home" />{!collapsed && '업무 화면으로'}
+            </Link>
+          )}
         </div>
       </aside>
     </>

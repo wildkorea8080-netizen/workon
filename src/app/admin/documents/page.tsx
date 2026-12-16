@@ -3,6 +3,7 @@ import DocumentsManager from '@/components/admin/DocumentsManager';
 import RAGSearchTester from '@/components/admin/RAGSearchTester';
 import RagEvalPanel from '@/components/admin/RagEvalPanel';
 import CommonLibraryPanel from '@/components/admin/CommonLibraryPanel';
+import PublicRulesPanel from '@/components/admin/PublicRulesPanel';
 
 export default async function AdminDocumentsPage() {
   const session = await getServerAuthSession();
@@ -25,6 +26,8 @@ export default async function AdminDocumentsPage() {
       </div>
 
       <DocumentsManager />
+
+      <PublicRulesPanel />
 
       <CommonLibraryPanel />
 

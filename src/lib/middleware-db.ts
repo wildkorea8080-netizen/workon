@@ -233,6 +233,30 @@ export async function readDeptSsoOnly(cfg: RestConfig | null, departmentId: stri
   }
 }
 
+/**
+ * 부서의 기관이 '규정 비서 전용'(0144)인가. 못 읽으면 'error'(칸이 없던 옛 DB도) — 부르는 쪽(`deptSsoOnly`와 같은 기억)이
+ * 마지막 값, 그것도 없으면 끈 것으로 본다(화면을 줄이는 기능이라 못 읽을 때 전체 화면을 보여도 권한이 넓어지지 않는다)
+ */
+export async function readDeptRegulationOnly(cfg: RestConfig | null, departmentId: string, f: FetchLike): Promise<boolean | 'error'> {
+  if (!UUID.test(departmentId)) return false;
+  if (!cfg) return 'error';
+  try {
+    const dept = await f(`${cfg.url}/rest/v1/departments?id=eq.${departmentId}&select=organization_id`, { headers: headers(cfg) });
+    if (!dept.ok) return 'error';
+    const deptRows = (await dept.json()) as { organization_id?: string | null }[];
+    if (!Array.isArray(deptRows)) return 'error';
+    const org = deptRows[0]?.organization_id;
+    if (typeof org !== 'string' || !UUID.test(org)) return false;
+    const res = await f(`${cfg.url}/rest/v1/organizations?id=eq.${org}&select=regulation_only`, { headers: headers(cfg) });
+    if (!res.ok) return 'error';
+    const rows = (await res.json()) as { regulation_only?: boolean | null }[];
+    if (!Array.isArray(rows)) return 'error';
+    return rows[0]?.regulation_only === true;
+  } catch {
+    return 'error';
+  }
+}
+
 /** 부서마다 30초 기억, 못 읽으면 10분 안의 마지막 값, 그것도 없으면 **끄지 않음**(열림 — 로그인 쪽 검사와 같다) */
 export async function deptSsoOnly(
   cache: Map<string, { on: boolean; at: number }>,

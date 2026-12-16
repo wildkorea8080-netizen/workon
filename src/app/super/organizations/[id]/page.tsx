@@ -171,6 +171,41 @@ export default function OrgDetailPage() {
 }
 
 // ─── 1. 기본정보 탭 ──────────────────────────────────────────
+/**
+ * 규정 비서 전용(0144, 2026-12-16) — 직원은 그룹웨어 링크(/staff)로 규정 비서만 쓰고 관리자만 로그인하는 기관.
+ * 켜면 로그인한 관리자는 업무 홈 대신 '직원 바로 묻기' 관리 화면으로 가고 관리자 메뉴가 다섯으로 준다. 기능은 지우지 않는다(끄면 그대로)
+ */
+function RegulationOnlyCard({ org, onRefresh, onToast }: { org: any; onRefresh: () => void; onToast: (m: string) => void }) {
+  const [saving, setSaving] = useState(false);
+  const on = org.regulation_only === true;
+  const toggle = async () => {
+    if (saving) return;
+    setSaving(true);
+    const r = await requestJson(`/api/super/organizations/${org.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ regulation_only: !on }),
+    });
+    setSaving(false);
+    if (!r.ok) { onToast(serverErrorText(r.body, '규정 비서 전용을 바꾸지 못했습니다.')); return; }
+    onToast(on ? '규정 비서 전용을 껐습니다 — 전체 화면이 보입니다.' : '규정 비서 전용을 켰습니다 — 30초 안에 화면이 바뀝니다.');
+    onRefresh();
+  };
+  return (
+    <div className="bg-[#1E293B] border border-slate-700/50 rounded-2xl p-6 space-y-3">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-bold text-white">규정 비서 전용 {on ? <span className="ml-2 rounded-full bg-emerald-900/50 px-2 py-0.5 text-xs text-emerald-300">켜짐</span> : <span className="ml-2 rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">꺼짐</span>}</h3>
+          <p className="mt-1 text-xs text-slate-400">직원은 그룹웨어 링크로 규정 비서만 쓰고 관리자만 로그인하는 기관. 켜면 관리자는 로그인하자마자 &apos;직원 바로 묻기&apos; 화면으로 가고 관리자 메뉴가 다섯(직원 바로 묻기·문서·비서·사용자·기관 정보)으로 줄어듭니다. 직원 계정은 링크 안내 화면으로 갑니다. 기능은 지우지 않습니다 — 끄면 그대로 돌아옵니다.</p>
+        </div>
+        <button onClick={toggle} disabled={saving}
+          className="flex-shrink-0 px-4 py-2 bg-[#7C3AED]/20 hover:bg-[#7C3AED]/40 disabled:opacity-40 text-violet-300 text-xs font-semibold rounded-lg transition-colors">
+          {saving ? '바꾸는 중…' : on ? '끄기' : '켜기'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function OverviewTab({ org, onRefresh, onToast, onSuspend }: { org: any; onRefresh: () => void; onToast: (m: string) => void; onSuspend: () => void }) {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteInput, setDeleteInput]         = useState('');
@@ -310,6 +345,8 @@ function OverviewTab({ org, onRefresh, onToast, onSuspend }: { org: any; onRefre
           </div>
         )}
       </div>
+
+      <RegulationOnlyCard org={org} onRefresh={onRefresh} onToast={onToast} />
 
       {/* 위험 구역 */}
       <div className="bg-red-950/20 border border-red-900/30 rounded-2xl p-6 space-y-3">

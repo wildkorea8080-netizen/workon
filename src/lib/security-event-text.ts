@@ -37,6 +37,7 @@ export const SECURITY_EVENT_LABELS: Record<string, string> = {
   public_ask_changed: '시민 상담 창 바꾸기(관리자)',
   staff_ask_changed: '직원 바로 묻기 바꾸기(관리자)',
   staff_ask_key_issued: '직원 바로 묻기 링크 새로 만들기(관리자)',
+  public_rules_imported: '공개 규정 가져오기(법제처)',
   sso_backchannel_logout: '기관 계정 로그아웃(계정 서비스에서 먼저)',
   user_budget_changed: '개인 월 한도 바꾸기(관리자)',
   user_invited: '직원 초대(관리자)',

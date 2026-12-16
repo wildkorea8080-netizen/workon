@@ -48,6 +48,7 @@ export const API_ROUTES: readonly string[] = [
   'admin/outbound-endpoints',
   'admin/outbound-endpoints/[id]',
   'admin/preset-agents',
+  'admin/public-rules',
   'admin/staff-ask',
   'admin/staff-ask/key',
   'admin/public-ask',

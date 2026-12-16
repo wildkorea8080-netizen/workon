@@ -20,7 +20,7 @@ describe('관리자 틀', () => {
     expect(layout).not.toMatch(/1C2B4A/i);
     expect(layout).toContain('<AdminSidebar');
     expect(layout).toContain('themeStyle(');
-    expect(layout).toContain("select('name, logo_url, theme_color')");
+    expect(layout).toContain("select('name, logo_url, theme_color, regulation_only')");
     expect(layout).toContain('bg-[#F7F8FC]');
   });
   it('사이드바 — 직원 화면과 같은 고른 메뉴 색·접기 기억·작은 화면 탭·로고 없으면 첫 글자', () => {

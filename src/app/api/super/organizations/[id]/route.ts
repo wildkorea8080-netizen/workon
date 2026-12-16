@@ -23,7 +23,10 @@ export async function PATCH(
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return NextResponse.json({ ok: false, error: '요청 형식이 올바르지 않습니다.' }, { status: 400 });
-    const { status, plan, notes, monthly_token_limit } = body as Record<string, unknown>;
+    const { status, plan, notes, monthly_token_limit, regulation_only } = body as Record<string, unknown>;
+    // 규정 비서 전용(0144, 2026-12-16) — 참·거짓만
+    if (regulation_only !== undefined && typeof regulation_only !== 'boolean')
+      return NextResponse.json({ ok: false, error: '규정 비서 전용 값은 참·거짓이어야 합니다.' }, { status: 400 });
     const { id } = params;
     // 메모는 글 1,000자까지(빈 글은 지움)
     if (notes !== undefined && notes !== null && !(typeof notes === 'string' && notes.length <= 1000))
@@ -42,7 +45,7 @@ export async function PATCH(
     // 못 읽으면 503, 없으면 404(2026-11-19 — 예전 `.single()`은 읽기 오류도 '없음'으로 보았다)
     const { data: before, error: beforeError } = await supabaseAdmin
       .from('organizations')
-      .select('id, name, status, plan, monthly_token_limit')
+      .select('id, name, status, plan, monthly_token_limit, regulation_only')
       .eq('id', id)
       .maybeSingle();
 
@@ -58,6 +61,7 @@ export async function PATCH(
     if (plan    !== undefined) updateData.plan   = plan;
     if (notes   !== undefined) updateData.notes  = typeof notes === 'string' && notes.trim() ? notes : null;
     if (tokenLimit !== undefined) updateData.monthly_token_limit = tokenLimit;
+    if (regulation_only !== undefined) updateData.regulation_only = regulation_only;
 
     const { data: updated, error } = await supabaseAdmin
       .from('organizations')

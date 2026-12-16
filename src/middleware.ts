@@ -5,10 +5,11 @@ import { clientIpFrom, isIpAllowed } from '@/lib/ip-access';
 import { superJwtSecret } from '@/lib/super-secret';
 import { BAD_ROUTE_ID_MESSAGE, badRouteId } from '@/lib/api-route-ids';
 import {
-  allowedWhileMustChange, deptSsoOnly, readDeptSsoOnly, readIpPolicy, readMaintenance, readPublicAskOrigins, readSuperAdminState, readSuperAdminStatus, readUserStatus, restConfig, sessionCookieNames, superAdminActive, superAllowedWhileMustChange, superMustChange, superTokenIat, superTokenSub, userSessionVerdict,
+  allowedWhileMustChange, deptSsoOnly, readDeptRegulationOnly, readDeptSsoOnly, readIpPolicy, readMaintenance, readPublicAskOrigins, readSuperAdminState, readSuperAdminStatus, readUserStatus, restConfig, sessionCookieNames, superAdminActive, superAllowedWhileMustChange, superMustChange, superTokenIat, superTokenSub, userSessionVerdict,
   type SessionVerdict,
 } from '@/lib/middleware-db';
 import { frameAncestors } from '@/lib/public-ask/spec';
+import { regulationOnlyTarget } from '@/lib/regulation-only';
 import { timedFetch, MIDDLEWARE_DB_TIMEOUT_MS } from '@/lib/timed-fetch';
 
 /** 미들웨어의 DB 읽기 — 5초를 넘으면 읽기 실패로(기존 규칙대로 마지막 값·열림/닫힘), 모든 화면 요청을 붙잡지 않게(2026-12-15) */
@@ -65,6 +66,8 @@ const superStatusCache = new Map<string, { active: boolean; at: number }>();
 const userStatusCache: Parameters<typeof userSessionVerdict>[0] = new Map();
 // 부서의 기관이 SSO 전용(0109)인가 — 30초
 const ssoOnlyCache = new Map<string, { on: boolean; at: number }>();
+/** 기관 '규정 비서 전용'(0144) — 부서마다 30초 */
+const regulationOnlyCache = new Map<string, { on: boolean; at: number }>();
 // 시민 상담 창(0136)을 넣을 수 있는 홈페이지 — 기관(slug)마다 60초 기억, 못 읽으면 자기 주소만(닫힘)
 const publicAskFrameCache = new Map<string, { value: string; at: number }>();
 async function publicAskFrame(slug: string): Promise<string> {
@@ -296,6 +299,18 @@ export async function middleware(req: NextRequest) {
           if (ip) url.searchParams.set('ip', ip);
           return NextResponse.redirect(url);
         }
+      }
+    }
+
+    // 규정 비서 전용 기관(0144) — 로그인한 관리자는 관리 화면으로, 직원은 링크 안내로(화면만, API는 그대로). 접속 허용 IP 판정 뒤에
+    if (ipToken?.sub && ipDeptId) {
+      const roTarget = regulationOnlyTarget(pathname, String(ipToken.role ?? '').toUpperCase() === 'ADMIN' ? 'ADMIN' : 'USER');
+      if (roTarget && roTarget !== pathname
+        && await deptSsoOnly(regulationOnlyCache, ipDeptId, (id) => readDeptRegulationOnly(restConfig(), id, dbFetch))) {
+        const url = req.nextUrl.clone();
+        url.pathname = roTarget;
+        url.search = '';
+        return NextResponse.redirect(url);
       }
     }
   }
