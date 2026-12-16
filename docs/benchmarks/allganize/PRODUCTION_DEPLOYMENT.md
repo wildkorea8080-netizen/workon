@@ -3,6 +3,15 @@
 
 
 
+## 2026-12-16(낮): 기관↔부서 내장 조회 — 12-11부터 깨져 있던 것
+
+- 계기: 사용자가 슈퍼관리자 기관 상세를 열자 '기관 정보를 지금 불러오지 못했습니다'. 운영 읽기로 조회를 돌려 보니 PGRST201('more than one relationship') — 0141이 `organizations.sso_provision_department_id → departments`를 더해 두 표 사이 관계가 둘이 된 뒤, 이름 없는 내장 조회 여섯 곳이 모두 거절되고 있었다(2026-12-11 `dpl_2Gk9Ekd2…`부터).
+- 깨져 있던 것: 슈퍼관리자 기관 상세, 인원 상한 확인(`user-seats` — 관리자 직원 등록·CSV 일괄 등록·초대 가입이 503 `SEAT_UNKNOWN`), 초대 가입의 기관 상태(`signup-org`), 대화 공개 링크 만들기·열기(`share-switch`), 장기 미접속 잠금 확인(켠 기관 없음 — 열림), 관리자 초대 메일의 기관명.
+- 코드: `513add3`·`74f9b22`(fix·docs) — 여섯 곳에 `!departments_organization_id_fkey`(운영 읽기로 고친 조회 모두 성공·응답 꼴 같음), `tests/batch-0460`(소스 검사 — 하나를 되돌리면 실패하는 것 확인), CLAUDE.md 코딩 규칙. 마이그레이션 없음.
+- 배포 전: 적용할 마이그레이션 없음, `db:drift` 어긋남 없음, tsc 0, 전체 시험 613파일 6,400개 통과.
+- Preview `dpl_Dv1r1FPFZ8Nky5KwEkw3gHi95tp2` Ready → `main` fast-forward(앞 배포 기록 커밋 `60974f5` 함께) → 운영 `dpl_AP32mCBA6FmkBiFb1hQx8LaSTxyu` Ready.
+- 운영 점검: 대화 POST 401·비서 401·`/my/profile` 307·`/login`·`/ask/x`·점검 모드 200, `/staff` 200(`Referrer-Policy: no-referrer`)·`/api/staff` 401·`/api/admin/staff-ask` 403·슈퍼관리자 기관 상세(쿠키 없이) 401, 실행기 심장 박동·pg_net 36×200·최근 30분 critical/error 없음·마이그레이션 최대 0144.
+
 ## 2026-12-16(오전): 규정 비서 전용 스위치(0144)·공개 규정 가져오기
 
 - 계기: 협회 관리자로 로그인하니 기관판 전체 화면(업무 홈·앱 55개·관리자 메뉴 15개)이 그대로 보였다 — 직원은 링크로만 쓰고 관리자는 규정 파일·링크만 다루는 기관인데. 그리고 공기업·지방공기업 규정을 공개 자료(법제처·ALIO·클린아이)에서 가져올 수 있는지 사용자 질문.
