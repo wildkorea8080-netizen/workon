@@ -44,7 +44,9 @@
 
 0143을 **코드보다 먼저** 운영에 적용한다(없으면 직원 창·설정 API만 503 — 다른 기능은 그대로).
 
-## 규정 비서 전용 스위치 (0144, 2026-12-16 — 커밋 전)
+(2026-12-16 밤 고침) 처음 배포부터 '직원 창 열기' **저장이 늘 실패했다**('설정을 저장하지 못했습니다') — 설정 저장은 열쇠 칸을 쓰지 않는데 쓰기가 upsert(INSERT … ON CONFLICT)라 Postgres가 기존 행과 합치기 전에 제안 행(켜짐·열쇠 없음)을 CHECK `staff_ask_settings_enabled_pair`로 거절했다(23514). 이제 `writeStaffSettings`가 열쇠 없는 쓰기를 UPDATE(보낸 칸만)로 하고 행이 없을 때만 넣는다. 가짜 저장소 시험은 행을 합쳐 이 꼴을 못 봤다 — `tests/batch-0461.test.ts`가 실제 시험 DB로 본다. **CHECK가 여러 칸에 걸친 표에 upsert로 일부 칸만 쓰지 말 것.**
+
+## 규정 비서 전용 스위치 (0144, 2026-12-16)
 직원은 링크로만 쓰고 관리자만 로그인하는 기관(첫 도입 기관 한국식품산업협회)을 위해 기관마다 `organizations.regulation_only`를 둔다. **슈퍼관리자**가 기관 상세 '개요' 탭의 '규정 비서 전용'에서 켜고 끈다(`PATCH /api/super/organizations/[id] { regulation_only }`, 조작 기록 `org_updated`에 전후 값).
 - 켜면 미들웨어가(접속 허용 IP 판정 뒤, 부서마다 30초 기억) 로그인한 **관리자**의 직원 화면(`/`·`/chat`·`/apps`·`/assistants`·`/tasks`·`/files`·`/templates`·`/user`)과 관리자 대시보드(`/admin`)를 `/admin/staff-ask`로, **직원** 계정의 직원 화면을 링크 안내(`/link-only`)로 보낸다. API·`/my/*`·`/staff`는 그대로(`src/lib/regulation-only.ts`).
 - 관리자 메뉴는 다섯(직원 바로 묻기·문서·비서 관리·사용자·기관 정보), '업무 화면으로' 대신 로그아웃. 다른 관리자 화면도 주소로는 열린다 — **가릴 뿐 지우지 않는다**, 끄면 그대로.
