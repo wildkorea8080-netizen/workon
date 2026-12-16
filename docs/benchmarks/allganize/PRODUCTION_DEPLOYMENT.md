@@ -3,6 +3,15 @@
 
 
 
+## 2026-12-16(밤): 직원 바로 묻기 저장 — 직원 창을 켤 수 없던 것
+
+- 계기: 사용자가 협회 관리자로 '직원 창 열기'를 체크하고 사유를 적어 저장하자 '직원 바로 묻기 설정을 저장하지 못했습니다'. 운영 읽기로 보니 협회 설정은 링크(열쇠)는 있고 꺼짐.
+- 원인: 설정 저장은 열쇠 칸을 쓰지 않는데(다른 탭의 새 링크를 되돌리지 않게) 쓰기가 upsert(INSERT … ON CONFLICT)라, Postgres가 기존 행과 합치기 전에 제안 행(켜짐·열쇠 없음)을 CHECK `staff_ask_settings_enabled_pair`로 거절(23514). 0143 배포부터 어느 기관도 켤 수 없었다. 가짜 저장소 시험은 행을 합쳐 못 봤다.
+- 코드: `d036da2`·`5634cef`(fix·docs) — `writeStaffSettings`(열쇠 없는 쓰기는 UPDATE, 바꾼 행이 없을 때만 넣기), `tests/batch-0461`(가짜 클라이언트 + 실제 시험 DB: 예전 길 23514·새 길 켜짐·열쇠 유지). 마이그레이션 없음.
+- 배포 전: 적용할 마이그레이션 없음, `db:drift` 어긋남 없음, tsc 0, 전체 시험 614파일 6,405개 통과.
+- Preview `dpl_7dshg7vjnPEbQk8EAjjiniaXy1JL` Ready → `main` fast-forward(앞 배포 기록 커밋 `b960a51` 함께) → 운영 `dpl_38CJPNw9gBqSnp8V13ZRKEJ7dnZQ` Ready.
+- 배포 뒤: 로그인 없는 API 401·관리자 직원 바로 묻기 GET/PUT 403·`/staff` 200(`no-referrer`)·`/api/staff` 401, 실행기 심장 박동 정상·pg_net 36번 200·critical/error 없음·마지막 마이그레이션 0144. 운영 화면에서 저장해 보지는 않음(사용자가 다시 저장해 확인). 협회 '기관 규정 안내 비서'에 올린 규정 파일은 아직 0개.
+
 ## 2026-12-16(낮): 기관↔부서 내장 조회 — 12-11부터 깨져 있던 것
 
 - 계기: 사용자가 슈퍼관리자 기관 상세를 열자 '기관 정보를 지금 불러오지 못했습니다'. 운영 읽기로 조회를 돌려 보니 PGRST201('more than one relationship') — 0141이 `organizations.sso_provision_department_id → departments`를 더해 두 표 사이 관계가 둘이 된 뒤, 이름 없는 내장 조회 여섯 곳이 모두 거절되고 있었다(2026-12-11 `dpl_2Gk9Ekd2…`부터).
