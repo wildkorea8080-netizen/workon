@@ -61,7 +61,7 @@ export function dormantDeps(): DormantDeps {
     async load(userId) {
       const { data, error } = await supabaseAdmin
         .from('users')
-        .select('department_id, created_at, last_sign_in_at, reactivated_at, password_changed_at, departments(organizations(dormant_lock_days, dormant_lock_since))')
+        .select('department_id, created_at, last_sign_in_at, reactivated_at, password_changed_at, departments(organizations!departments_organization_id_fkey(dormant_lock_days, dormant_lock_since))')
         .eq('id', userId)
         .maybeSingle();
       if (error || !data) return null;

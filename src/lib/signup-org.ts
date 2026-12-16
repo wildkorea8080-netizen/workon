@@ -21,7 +21,7 @@ export type DepartmentOrgState =
 export async function departmentOrgState(departmentId: string): Promise<DepartmentOrgState> {
   const { data, error } = await supabaseAdmin
     .from('departments')
-    .select('id, organizations(name, status)')
+    .select('id, organizations!departments_organization_id_fkey(name, status)')
     .eq('id', departmentId)
     .maybeSingle();
   if (error) return { kind: 'error' };

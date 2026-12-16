@@ -132,7 +132,7 @@ export async function GET(
       .from('organizations')
       .select(`
         *,
-        departments (id, name, slug),
+        departments!departments_organization_id_fkey (id, name, slug),
         contracts (id, plan, status, started_at, expires_at, price_per_month, max_users, max_agents)
       `)
       .eq('id', params.id)

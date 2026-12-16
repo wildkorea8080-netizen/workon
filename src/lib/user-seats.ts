@@ -46,7 +46,7 @@ export function seatDeps(): SeatDeps {
     async orgOfDepartment(departmentId) {
       const { data, error } = await supabaseAdmin
         .from('departments')
-        .select('organization_id, organizations!inner(max_users)')
+        .select('organization_id, organizations!departments_organization_id_fkey!inner(max_users)')
         .eq('id', departmentId)
         .maybeSingle();
       if (error) throw error;

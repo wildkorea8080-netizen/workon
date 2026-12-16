@@ -24,7 +24,7 @@ export async function shareSwitchForDepartment(departmentId: string | null | und
   if (!departmentId) return { disabled: false, reason: null };
   const { data, error } = await supabaseAdmin
     .from('departments')
-    .select('organization:organizations(conversation_share_disabled_at, conversation_share_disabled_reason)')
+    .select('organization:organizations!departments_organization_id_fkey(conversation_share_disabled_at, conversation_share_disabled_reason)')
     .eq('id', departmentId)
     .maybeSingle();
   if (error) throw new Error(`share switch: ${error.code ?? 'error'}`);

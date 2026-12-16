@@ -118,7 +118,7 @@ export async function POST(request: NextRequest) {
     // 기관명은 메일 본문에만 쓰이므로 조회 실패해도 발송을 막지 않는다
     const { data: department } = await supabaseAdmin
       .from('departments')
-      .select('organizations(name)')
+      .select('organizations!departments_organization_id_fkey(name)')
       .eq('id', departmentId)
       .maybeSingle();
     const orgRelation = (department as any)?.organizations;
