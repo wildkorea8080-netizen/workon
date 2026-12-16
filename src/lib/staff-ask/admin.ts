@@ -24,7 +24,7 @@ export interface StaffAdminDeps {
   docCounts(agentIds: string[]): Promise<Map<string, StaffDocCounts>>;
   /** since 뒤 기록의 결과별 수 — 'answering'은 stuckBefore보다 앞의 것만(아직 답하는 중인 것은 빼고) */
   countResults(orgId: string, since: string, stuckBefore: string): Promise<StaffRecent>;
-  /** 행 쓰기 — key_hash를 빼고 보내면 그 칸은 건드리지 않는다(설정 저장은 열쇠를 쓰지 않음) */
+  /** 행 쓰기 — key_hash를 빼고 보내면 그 칸은 건드리지 않는다(설정 저장은 열쇠를 쓰지 않음 — 운영 구현은 `writeStaffSettings`) */
   upsert(row: Omit<StaffSettingsDbRow, 'key_hash'> & { key_hash?: string | null }): Promise<void>;
   now(): number;
 }
@@ -129,6 +129,27 @@ export async function issueStaffKey(orgId: string, deps: StaffAdminDeps): Promis
   return { key, replaced: !!row?.key_hash };
 }
 
+/** 설정 행 쓰기에 쓰는 Supabase 클라이언트의 꼴(시험이 바꿔 끼운다) */
+type StaffSettingsClient = { from(table: 'staff_ask_settings'): any };
+
+/**
+ * 설정 행 쓰기(2026-12-16 고침). key_hash가 없는 쓰기(설정 저장)는 UPDATE로 보낸 칸만 바꾼다 —
+ * 예전엔 upsert(INSERT … ON CONFLICT)라, Postgres가 기존 행과 합치기 전에 제안 행(켜짐·열쇠 없음)을
+ * CHECK staff_ask_settings_enabled_pair로 거절해 링크를 만든 기관이 직원 창을 켤 수 없었다.
+ * 바꾼 행이 없으면(설정 행이 아직 없음) 넣는다 — 그때는 열쇠가 없어 켜짐일 수 없다(saveStaffSettings가 409).
+ */
+export async function writeStaffSettings(client: StaffSettingsClient, row: Omit<StaffSettingsDbRow, 'key_hash'> & { key_hash?: string | null }, now: string): Promise<void> {
+  const full = { ...row, updated_at: now };
+  if (!('key_hash' in row)) {
+    const { organization_id: orgId, ...patch } = full;
+    const { data, error } = await client.from('staff_ask_settings').update(patch).eq('organization_id', orgId).select('organization_id');
+    if (error) throw error;
+    if (Array.isArray(data) && data.length > 0) return;
+  }
+  const { error } = await client.from('staff_ask_settings').upsert(full, { onConflict: 'organization_id' });
+  if (error) throw error;
+}
+
 export function staffAdminDeps(): StaffAdminDeps {
   return {
     async loadSettings(orgId) {
@@ -181,10 +202,7 @@ export function staffAdminDeps(): StaffAdminDeps {
       }
       return out;
     },
-    async upsert(row) {
-      const { error } = await supabaseAdmin.from('staff_ask_settings').upsert({ ...row, updated_at: new Date().toISOString() }, { onConflict: 'organization_id' });
-      if (error) throw error;
-    },
+    upsert: (row) => writeStaffSettings(supabaseAdmin, row, new Date().toISOString()),
     now: () => Date.now(),
   };
 }
