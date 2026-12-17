@@ -46,9 +46,12 @@
 
 (2026-12-16 밤 고침) 처음 배포부터 '직원 창 열기' **저장이 늘 실패했다**('설정을 저장하지 못했습니다') — 설정 저장은 열쇠 칸을 쓰지 않는데 쓰기가 upsert(INSERT … ON CONFLICT)라 Postgres가 기존 행과 합치기 전에 제안 행(켜짐·열쇠 없음)을 CHECK `staff_ask_settings_enabled_pair`로 거절했다(23514). 이제 `writeStaffSettings`가 열쇠 없는 쓰기를 UPDATE(보낸 칸만)로 하고 행이 없을 때만 넣는다. 가짜 저장소 시험은 행을 합쳐 이 꼴을 못 봤다 — `tests/batch-0461.test.ts`가 실제 시험 DB로 본다. **CHECK가 여러 칸에 걸친 표에 upsert로 일부 칸만 쓰지 말 것.**
 
+(2026-12-17) 직원 창 비서 고르기를 머리 오른쪽 끝의 작은 목록에서 **첫 화면 가운데 카드**(이름·설명)와 **입력창 위 '묻는 비서' 단추**로 옮겼다 — 입력창 안내에도 비서 이름, 비서가 하나면 고르기 없음. `tests/batch-0463.test.ts`.
+
 ## 규정 비서 전용 스위치 (0144, 2026-12-16)
 직원은 링크로만 쓰고 관리자만 로그인하는 기관(첫 도입 기관 한국식품산업협회)을 위해 기관마다 `organizations.regulation_only`를 둔다. **슈퍼관리자**가 기관 상세 '개요' 탭의 '규정 비서 전용'에서 켜고 끈다(`PATCH /api/super/organizations/[id] { regulation_only }`, 조작 기록 `org_updated`에 전후 값).
 - 켜면 미들웨어가(접속 허용 IP 판정 뒤, 부서마다 30초 기억) 로그인한 **관리자**의 직원 화면(`/`·`/chat`·`/apps`·`/assistants`·`/tasks`·`/files`·`/templates`·`/user`)과 관리자 대시보드(`/admin`)를 `/admin/staff-ask`로, **직원** 계정의 직원 화면을 링크 안내(`/link-only`)로 보낸다. API·`/my/*`·`/staff`는 그대로(`src/lib/regulation-only.ts`).
 - 관리자 메뉴는 다섯(직원 바로 묻기·문서·비서 관리·사용자·기관 정보), '업무 화면으로' 대신 로그아웃. 다른 관리자 화면도 주소로는 열린다 — **가릴 뿐 지우지 않는다**, 끄면 그대로.
 - 못 읽으면 끈 것으로 본다(화면을 줄이는 기능이라 권한이 넓어지지 않는다). `tests/batch-0459.test.ts`. 브라우저로는 눌러 보지 않음.
 - (2026-12-16 밤, 사용자 결정) **직원 바로 묻기도 단순하게**: ① 직원 창 비서는 따로 고르지 않는다 — 비서 관리에서 '참고 문서 찾기'를 켜고 **'노출 중'**인 공식 비서 전부(`pickAutoStaffAgents` — 표시 순서대로 10개, 질문마다 다시 읽어 노출을 끄면 바로 빠짐, `resolveStaffAccess`가 기관의 `regulation_only`로 가름) ② 링크를 만들면 바로 켜진다(쓸 비서가 없으면 링크만, 이미 켜져 있으면 켠 때·사유 그대로) ③ 켤 때 사유를 묻지 않는다 — DB CHECK가 사유를 요구해 `REGULATION_ONLY_ENABLE_REASON`으로 남긴다. 관리자 화면(`StaffAskPanel`)은 체크 칸·사유 칸 대신 자동 목록과 안내. 쓸 비서가 없는데 켜면 409(`REGULATION_ONLY_NO_AGENT`). 다른 기관은 예전 그대로. `tests/batch-0462.test.ts`. 화면은 브라우저로 눌러 보지 않음.
+- (2026-12-17) 로그인 뒤 `window.location.assign`으로 화면을 새로 받는다 — `router.push`가 탭에 남은 '/' 사본(정적 화면 5분)을 써 미들웨어를 거치지 않아, 켠 기관의 관리자가 옛 직원 화면을 먼저 보았다. 같은 날 공용 `/login`은 언제나 기본 브랜딩(`DEFAULT_BRANDING` — 브라우저에 남은 로그인의 기관 로고가 나왔다, 기관 로고는 `/signin/{slug}`에서만).
