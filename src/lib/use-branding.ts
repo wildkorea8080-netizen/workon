@@ -23,7 +23,8 @@ export interface Branding {
 }
 
 /** 서버가 답하기 전 화면. 여기서 빈 문자열을 쓰면 제목이 잠깐 사라진다. */
-const FALLBACK: Branding = {
+/** 기본 브랜딩(서비스 이름) — 공용 로그인 화면이 쓴다 */
+export const DEFAULT_BRANDING: Branding = {
   name: 'AI 업무도우미',
   logoUrl: null,
   slug: null,
@@ -69,12 +70,12 @@ function load(key: string, slug?: string): Promise<Entry> {
   const p = fetch(url)
     .then((r) => r.json())
     .then((r): Entry => {
-      const entry: Entry = r.ok ? { data: { ...FALLBACK, ...r.data }, real: true } : { data: FALLBACK, real: false };
+      const entry: Entry = r.ok ? { data: { ...DEFAULT_BRANDING, ...r.data }, real: true } : { data: DEFAULT_BRANDING, real: false };
       // 실패는 기억하지 않는다 — 다음 화면에서 다시 받아 본다(2026-11-19)
       if (entry.real) cache.set(key, entry);
       return entry;
     })
-    .catch((): Entry => ({ data: FALLBACK, real: false }))
+    .catch((): Entry => ({ data: DEFAULT_BRANDING, real: false }))
     .finally(() => {
       inflight.delete(key);
     });
@@ -120,5 +121,5 @@ export function useBranding(slug?: string): Branding {
   }, [snapshotUser, current]);
 
   if (current?.real) return current.data;
-  return remembered ?? current?.data ?? FALLBACK;
+  return remembered ?? current?.data ?? DEFAULT_BRANDING;
 }

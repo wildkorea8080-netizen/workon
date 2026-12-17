@@ -284,18 +284,40 @@ export default function StaffAskChat() {
             <h1 className="truncate text-[15px] font-bold">{config.orgName} 직원 바로 묻기</h1>
             <p className="text-[11px] text-slate-500">AI가 기관 문서를 근거로 답합니다. 중요한 내용은 근거 원문으로 다시 확인하세요.</p>
           </div>
-          {config.agents.length > 1 && (
-            <select value={agentId} onChange={(e) => setAgentId(e.target.value)} disabled={busy} aria-label="비서 고르기" className="max-w-[45%] rounded-lg border border-slate-200 px-2 py-1.5 text-sm">
-              {config.agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-            </select>
-          )}
         </header>
 
         <section aria-label="대화 내용" className="flex-1 space-y-5 overflow-y-auto px-4 py-5">
           {turns.length === 0 && !pending && (
-            <div className="mx-auto max-w-xl pt-10 text-center text-sm text-slate-500">
-              <p className="text-base font-semibold text-slate-800">{agentName(agentId)}</p>
-              <p className="mt-2">궁금한 규정·지침을 물어보세요. 답 속 [1] 같은 번호를 누르면 근거 문서와 원문을 볼 수 있습니다.</p>
+            <div className="mx-auto max-w-2xl pt-8 text-center text-sm text-slate-500">
+              {config.agents.length > 1 ? (
+                <>
+                  <p className="text-base font-semibold text-slate-800">어느 비서에게 물을까요?</p>
+                  {/* 비서 고르기는 첫 화면 가운데 카드로 — 머리 오른쪽 끝의 작은 목록은 잘 보이지 않았다(2026-12-17) */}
+                  <div role="radiogroup" aria-label="비서 고르기" className="mt-4 grid gap-3 text-left sm:grid-cols-2">
+                    {config.agents.map((a) => {
+                      const on = a.id === agentId;
+                      return (
+                        <button
+                          key={a.id} type="button" role="radio" aria-checked={on} aria-label={a.name} disabled={busy}
+                          onClick={() => setAgentId(a.id)}
+                          className={`rounded-xl border-2 bg-white px-4 py-3 transition ${on ? 'border-ws-accent shadow-sm' : 'border-slate-200 hover:border-ws-accent/50'}`}
+                        >
+                          <span className="flex items-center gap-2">
+                            <span aria-hidden="true" className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 ${on ? 'border-ws-accent' : 'border-slate-300'}`}>
+                              {on && <span className="h-2 w-2 rounded-full bg-ws-accent" />}
+                            </span>
+                            <span className={`text-[15px] font-semibold ${on ? 'text-ws-accent-text' : 'text-slate-800'}`}>{a.name}</span>
+                          </span>
+                          {a.description && <span className="mt-1 block pl-6 text-xs leading-5 text-slate-500">{a.description}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                <p className="text-base font-semibold text-slate-800">{agentName(agentId)}</p>
+              )}
+              <p className="mt-4">궁금한 규정·지침을 물어보세요. 답 속 [1] 같은 번호를 누르면 근거 문서와 원문을 볼 수 있습니다.</p>
             </div>
           )}
           {turns.map((t, i) => {
@@ -377,6 +399,23 @@ export default function StaffAskChat() {
 
         <form className="border-t border-slate-200 bg-white px-4 py-3" onSubmit={(e) => { e.preventDefault(); void ask(draft); }}>
           {saveFailed && <p role="status" className="mb-2 text-[12px] text-amber-700">이 브라우저에 대화를 저장하지 못했습니다 — 이 화면을 닫으면 대화가 사라집니다.</p>}
+          {config.agents.length > 1 && (
+            <div role="radiogroup" aria-label="묻는 비서" className="mx-auto mb-2 flex max-w-3xl flex-wrap items-center gap-2">
+              <span className="text-[12px] font-medium text-slate-600">묻는 비서</span>
+              {config.agents.map((a) => {
+                const on = a.id === agentId;
+                return (
+                  <button
+                    key={a.id} type="button" role="radio" aria-checked={on} disabled={busy}
+                    onClick={() => setAgentId(a.id)}
+                    className={`rounded-full border px-3 py-1 text-[13px] font-medium transition disabled:opacity-50 ${on ? 'border-ws-accent bg-ws-accent text-white' : 'border-slate-300 bg-white text-slate-700 hover:border-ws-accent'}`}
+                  >
+                    {a.name}
+                  </button>
+                );
+              })}
+            </div>
+          )}
           <div className="mx-auto flex max-w-3xl items-end gap-2">
             <textarea
               value={draft}
@@ -389,7 +428,7 @@ export default function StaffAskChat() {
               }}
               rows={2}
               maxLength={STAFF_ASK_QUESTION_MAX}
-              placeholder={busy ? '답을 받는 중입니다…' : '질문을 입력하세요 (Shift+Enter 줄바꿈)'}
+              placeholder={busy ? '답을 받는 중입니다…' : `${config.agents.length > 1 ? `${agentName(agentId)}에게 ` : ''}질문을 입력하세요 (Shift+Enter 줄바꿈)`}
               className="min-h-[44px] flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-[14px] focus:border-ws-accent focus:outline-none"
             />
             <button type="submit" disabled={busy || !draft.trim() || !agentId} className="rounded-xl bg-ws-accent px-4 py-2.5 text-sm font-semibold text-white hover:bg-ws-accent-hover disabled:opacity-40">보내기</button>

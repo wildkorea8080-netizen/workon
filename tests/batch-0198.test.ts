@@ -64,6 +64,6 @@ describe('원본 확인 — 화면', () => {
     const s = readFileSync('src/lib/use-branding.ts', 'utf8');
     expect(s).toContain('if (entry.real) cache.set(key, entry);');
     expect(s).toContain("if (snapshotUser && current?.real) writeBrandingSnapshot(snapshotUser, current.data);");
-    expect(s).toContain('return remembered ?? current?.data ?? FALLBACK;');
+    expect(s).toContain('return remembered ?? current?.data ?? DEFAULT_BRANDING;');
   });
 });

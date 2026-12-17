@@ -48,13 +48,13 @@ describe('브랜딩 기억', () => {
 
   it('useBranding — 서버가 실제로 답한 값만 기억, 기억은 로그인한 사람·응답 전에만, 로그인 전 기관 화면은 안 씀', () => {
     const hook = read('src/lib/use-branding.ts');
-    expect(hook).toContain("r.ok ? { data: { ...FALLBACK, ...r.data }, real: true } : { data: FALLBACK, real: false }");
+    expect(hook).toContain("r.ok ? { data: { ...DEFAULT_BRANDING, ...r.data }, real: true } : { data: DEFAULT_BRANDING, real: false }");
     expect(hook).toContain('if (snapshotUser && current?.real) writeBrandingSnapshot(snapshotUser, current.data);');
     expect(hook).toContain("const snapshotUser = !slug && status === 'authenticated' ? userId : null;");
     // 서버가 못 읽었으면(real=false) 기억을 그대로(2026-11-19, batch-0198)
     expect(hook).toContain('snapshotUser && !current?.real ? readBrandingSnapshot(snapshotUser) : null');
     expect(hook).toContain('if (current?.real) return current.data;');
-    expect(hook).toContain('return remembered ?? current?.data ?? FALLBACK;');
+    expect(hook).toContain('return remembered ?? current?.data ?? DEFAULT_BRANDING;');
   });
 });
 

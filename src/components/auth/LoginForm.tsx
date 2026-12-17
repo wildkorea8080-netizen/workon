@@ -2,9 +2,9 @@
 
 import { useState, type CSSProperties } from 'react';
 import { signIn } from 'next-auth/react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { useBranding } from '@/lib/use-branding';
+import { DEFAULT_BRANDING, useBranding } from '@/lib/use-branding';
 import { themeStyle } from '@/lib/theme-color';
 import { ACCOUNT_DORMANT, ACCOUNT_LOCKED, DORMANT_MESSAGE, IP_LOCKED, IP_LOCKED_MESSAGE, LOCKED_MESSAGE } from '@/lib/sign-in-lock-spec';
 import { AUTH_UNAVAILABLE, AUTH_UNAVAILABLE_MESSAGE } from '@/lib/auth-unavailable';
@@ -17,10 +17,11 @@ import { SSO_ONLY, SSO_ONLY_MESSAGE, ssoErrorMessage } from '@/lib/org-sso-spec'
  * 사고가 나므로 한 벌만 둔다. slug가 있으면 그 기관 브랜딩으로 그린다.
  */
 export default function LoginForm({ slug, themeColor, ssoLabel, ssoOnly = false }: { slug?: string; themeColor?: string | null; ssoLabel?: string | null; ssoOnly?: boolean }) {
-  const router = useRouter();
   const searchParams = useSearchParams();
-  // 기관 전용 경로(/signin/{slug})면 그 기관 브랜딩으로 그린다.
-  const branding = useBranding(slug);
+  // 기관 전용 경로(/signin/{slug})면 그 기관 브랜딩으로 그린다. 공용 /login은 언제나 기본 브랜딩(2026-12-17) —
+  // 예전엔 이 브라우저에 남은 로그인의 기관 로고가 나와, 로그아웃하지 않은 PC에서 다른 기관 사람이 협회 로고를 보았다
+  const orgBranding = useBranding(slug);
+  const branding = slug ? orgBranding : DEFAULT_BRANDING;
   const redirectError = searchParams.get('error');
   const role = searchParams.get('role');
   const signupSuccess = searchParams.get('message') === 'signup-success';
@@ -49,7 +50,9 @@ export default function LoginForm({ slug, themeColor, ssoLabel, ssoOnly = false 
       setMessage(res.error === ACCOUNT_LOCKED ? LOCKED_MESSAGE : res.error === IP_LOCKED ? IP_LOCKED_MESSAGE : res.error === ACCOUNT_DORMANT ? DORMANT_MESSAGE : res.error === AUTH_UNAVAILABLE ? AUTH_UNAVAILABLE_MESSAGE : res.error === SSO_ONLY ? SSO_ONLY_MESSAGE : '이메일 또는 비밀번호가 올바르지 않습니다.');
       return;
     }
-    router.push(isAdminLogin ? '/admin' : '/');
+    // 화면을 새로 받아 연다(2026-12-17) — router.push는 이 탭에 남은 로그인 전 화면 사본('/'는 정적이라 5분)을 그대로 써
+    // 미들웨어를 거치지 않을 수 있다: 규정 비서 전용 기관 관리자가 '관리자 포털' 대신 옛 직원 화면을 먼저 보았다
+    window.location.assign(isAdminLogin ? '/admin' : '/');
   }
 
   const errorMsg =
