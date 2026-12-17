@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { requestJson, serverErrorText } from '@/lib/ok-json';
 import { useInFlight } from '@/lib/use-in-flight';
-import { STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, staffAskDocsWarning, staffRecentNote, type StaffRecent } from '@/lib/staff-ask/spec';
+import { REGULATION_ONLY_NO_AGENT, STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, staffAskDocsWarning, staffRecentNote, type StaffRecent } from '@/lib/staff-ask/spec';
 
 type Loaded = {
   enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number; defaultMissing: boolean;
   choices: { id: string; name: string; description: string | null; docs: { ready: number; reading: number; failed: number } | null }[]; canManage: boolean;
   recent: StaffRecent | null;
+  /** '규정 비서 전용' 기관 — 비서 자동·사유 없음·링크 만들면 켜짐(2026-12-16) */
+  regulationOnly?: boolean;
 };
 
 /**
@@ -57,9 +59,11 @@ export default function StaffAskPanel() {
     const r = await requestJson('/api/admin/staff-ask/key', { method: 'POST' });
     setConfirmKey(false);
     if (!r.ok) { setMsg({ ok: false, text: serverErrorText(r.body, '링크를 만들지 못했습니다.') }); return; }
-    setLink((r.body as { data: { link: string } }).data.link);
-    // 설정을 다시 읽지 않는다 — 저장하지 않은 체크·상한 고침이 사라지지 않게(링크 있음만 바꿈)
-    setLoaded((l) => (l ? { ...l, hasKey: true } : l));
+    const data = (r.body as { data: { link: string; enabled?: boolean } }).data;
+    setLink(data.link);
+    // 설정을 다시 읽지 않는다 — 저장하지 않은 체크·상한 고침이 사라지지 않게(링크 있음과, 규정 비서 전용 기관이면 켜짐만 바꿈)
+    setLoaded((l) => (l ? { ...l, hasKey: true, ...(data.enabled ? { enabled: true } : {}) } : l));
+    if (data.enabled) setEnabled(true);
   });
 
   const save = () => action.run('save', async () => {
@@ -83,6 +87,8 @@ export default function StaffAskPanel() {
   if (loadError) return <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{loadError}</p>;
   if (!loaded) return <p role="status" className="text-sm text-slate-500">불러오는 중…</p>;
   const disabled = !loaded.canManage || action.running !== null;
+  const auto = loaded.regulationOnly === true;
+  const shown = auto ? loaded.choices.filter((c) => loaded.agentIds.includes(c.id)) : loaded.choices;
   const toggle = (id: string) => setAgentIds((list) => (list.includes(id) ? list.filter((x) => x !== id) : list.length >= STAFF_ASK_AGENTS_MAX ? list : [...list, id]));
 
   return (
@@ -92,6 +98,7 @@ export default function StaffAskPanel() {
         <p className="mt-1 text-xs leading-5 text-slate-500">
           링크를 그룹웨어 메뉴에 붙여 두면 직원이 로그인 없이 들어옵니다. <b>링크는 만들 때 한 번만 보입니다</b> — 잃으면 새로 만드세요(옛 링크는 그 순간 끊깁니다).
           링크를 아는 사람은 누구나 물을 수 있으니 기관 밖에 알리지 마세요. 기관 정보의 접속 허용 IP를 정해 두면 그 사무실 네트워크에서만 열립니다.
+          {auto && <> <b>링크를 만들면 직원 창이 바로 열립니다.</b></>}
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
           <span className="text-slate-600">{loaded.hasKey ? '링크가 있습니다.' : '아직 링크가 없습니다.'}</span>
@@ -106,7 +113,7 @@ export default function StaffAskPanel() {
         </div>
         {link && (
           <div className="mt-3 rounded-xl border border-ws-accent/30 bg-ws-accent/5 p-3 text-sm">
-            <p className="font-medium text-slate-800">새 링크 — 지금 복사해 그룹웨어 메뉴에 붙이세요. 이 화면을 떠나면 다시 볼 수 없습니다.</p>
+            <p className="font-medium text-slate-800">새 링크 — 지금 복사해 그룹웨어 메뉴에 붙이세요. 이 화면을 떠나면 다시 볼 수 없습니다.{loaded.enabled && auto ? ' 직원 창이 열려 있습니다.' : ''}</p>
             <input readOnly value={link} onFocus={(e) => e.currentTarget.select()} className="mt-2 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 font-mono text-xs" />
             <div className="mt-2 flex items-center gap-3">
               <button type="button" onClick={() => void copy(link)} className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50">복사</button>
@@ -119,19 +126,26 @@ export default function StaffAskPanel() {
 
       <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
         <h2 className="text-base font-semibold text-slate-900">2. 직원이 쓸 비서</h2>
+        {auto ? (
+          <p className="mt-1 text-xs leading-5 text-slate-500">
+            <Link href="/admin/agents" className="font-semibold underline">비서 관리</Link>에서 &lsquo;참고 문서 찾기&rsquo;를 켜고 &lsquo;노출 중&rsquo;인 비서가 자동으로 나옵니다({STAFF_ASK_AGENTS_MAX}개까지, 표시 순서대로).
+            빼려면 비서 관리에서 &lsquo;노출 대기중&rsquo;으로 바꾸세요. 이 창에서는 비서에 올린 문서만으로 답합니다.
+          </p>
+        ) : (
         <p className="mt-1 text-xs leading-5 text-slate-500">
           기관 전체 공개·켜짐·문서 찾기가 켜진 공식 비서만 고를 수 있습니다({STAFF_ASK_AGENTS_MAX}개까지). 이 창에서는 비서에 올린 문서(와 기관 유형의 공통 기준 문서)만으로 답합니다 — 법령 조회·웹 검색은 쓰지 않습니다.
           비서를 늘리려면 '비서 관리'에서 만들거나 기본 비서·앱 세트에서 깐 뒤 여기서 체크하세요.
         </p>
+        )}
         {loaded.defaultMissing && <p className="mt-2 text-xs text-amber-700">'{STAFF_ASK_DEFAULT_AGENT_NAME}'가 없습니다. '비서 관리'의 기본 비서·앱 세트에서 먼저 깔아 주세요.</p>}
-        {loaded.choices.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">고를 수 있는 비서가 없습니다.</p>
+        {shown.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">{auto ? REGULATION_ONLY_NO_AGENT : '고를 수 있는 비서가 없습니다.'}</p>
         ) : (
           <ul className="mt-3 space-y-2 text-sm">
-            {loaded.choices.map((a) => (
+            {shown.map((a) => (
               <li key={a.id}>
                 <label className="flex items-start gap-2">
-                  <input type="checkbox" checked={agentIds.includes(a.id)} onChange={() => toggle(a.id)} disabled={!loaded.canManage} className="mt-0.5 accent-ws-accent" />
+                  {!auto && <input type="checkbox" checked={agentIds.includes(a.id)} onChange={() => toggle(a.id)} disabled={!loaded.canManage} className="mt-0.5 accent-ws-accent" />}
                   <span>
                     <span className="font-medium text-slate-800">{a.name}</span>{a.description && <span className="block text-xs text-slate-500">{a.description}</span>}
                     <span className="block text-xs text-slate-500">{docsLabel(a.docs)}</span>
@@ -153,7 +167,7 @@ export default function StaffAskPanel() {
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} disabled={!loaded.canManage} className="accent-ws-accent" />
             직원 창 열기
           </label>
-          {enabled && (
+          {enabled && !auto && (
             <label className="block text-slate-600">여는 사유(보안 기록에 남습니다)
               <input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2" placeholder="예: 내부 규정 확인 시작" />
             </label>

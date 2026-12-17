@@ -3,7 +3,7 @@ import { getServerAuthSession, isAdminSession } from '@/lib/auth';
 import { actorScopeOr503 } from '@/lib/actor-scope-response';
 import { logSecurityEvent } from '@/lib/security-log';
 import { APP_URL } from '@/lib/config';
-import { issueStaffKey, staffAdminDeps } from '@/lib/staff-ask/admin';
+import { issueStaffKey, readRegulationOnly, staffAdminDeps } from '@/lib/staff-ask/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,11 +25,12 @@ export async function POST() {
   if (!actor.managesWholeOrganization) return jsonError('직원 바로 묻기는 기관 전체 관리자(최상위 부서 소속)만 다룹니다.', 403);
   let r;
   try {
-    r = await issueStaffKey(actor.organizationId, staffAdminDeps());
+    // 규정 비서 전용 기관은 링크를 만들면 바로 켜진다(2026-12-16)
+    r = await issueStaffKey(actor.organizationId, staffAdminDeps(), { regulationOnly: await readRegulationOnly(actor.organizationId) });
   } catch {
     return jsonError('링크를 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 503);
   }
-  await logSecurityEvent(actor.departmentId, actor.userId, 'staff_ask_key_issued', { replaced: r.replaced }, 'high');
+  await logSecurityEvent(actor.departmentId, actor.userId, 'staff_ask_key_issued', { replaced: r.replaced, enabled: r.enabled }, 'high');
   const link = `${APP_URL.replace(/\/+$/, '')}/staff#k=${r.key}`;
-  return NextResponse.json({ ok: true, data: { link } }, { headers: { 'Cache-Control': 'private, no-store' } });
+  return NextResponse.json({ ok: true, data: { link, enabled: r.enabled } }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

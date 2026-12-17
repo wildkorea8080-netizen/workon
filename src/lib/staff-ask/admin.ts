@@ -5,9 +5,12 @@ import { randomBytes } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { kstDay, kstDayStart } from '@/lib/kst-time';
 import { pagedRows } from '@/lib/paged-select';
-import { STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, STAFF_ASK_LOG_DAYS, isStaffAgentChoice, parseStaffSettings, type StaffRecent } from './spec';
+import {
+  REGULATION_ONLY_ENABLE_REASON, REGULATION_ONLY_NO_AGENT, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, STAFF_ASK_LOG_DAYS,
+  isStaffAgentChoice, parseStaffSettings, pickAutoStaffAgents, type StaffRecent,
+} from './spec';
 import { staffKeyHash, type StaffAgent } from './service';
-import { STAFF_AGENT_COLUMNS } from './deps';
+import { loadOrgOfficialAgents } from './deps';
 
 export type StaffSettingsDbRow = {
   organization_id: string; enabled: boolean; enabled_at: string | null; enabled_reason: string | null;
@@ -40,7 +43,12 @@ export type StaffAdminView = {
   choices: { id: string; name: string; description: string | null; docs: StaffDocCounts | null }[];
   /** 최근 30일 결과 — 못 읽었으면 null('읽지 못함' — 0으로 보이지 않게) */
   recent: StaffRecent | null;
+  /** '규정 비서 전용'(0144) — 참이면 비서는 자동(노출 중인 문서 찾기 비서 전부)·켤 때 사유 없음·링크를 만들면 켜짐 */
+  regulationOnly: boolean;
 };
+
+/** 라우트가 기관 값으로 넘긴다 — 규정 비서 전용 기관은 직원 창을 단순하게(2026-12-16) */
+export type StaffAdminOptions = { regulationOnly?: boolean };
 
 /** 답하는 중으로 남은 줄을 '끝까지 보내지 못함'으로 볼 때까지 */
 const STUCK_AFTER_MS = 10 * 60 * 1000;
@@ -53,7 +61,7 @@ async function choicesOf(orgId: string, deps: StaffAdminDeps) {
 
 const defaultIds = (choices: StaffAgent[]) => choices.filter((a) => a.name.trim() === STAFF_ASK_DEFAULT_AGENT_NAME).slice(0, 1).map((a) => a.id);
 
-export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promise<StaffAdminView> {
+export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps, opts: StaffAdminOptions = {}): Promise<StaffAdminView> {
   const [row, choices, todayCount] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps), deps.countToday(orgId, kstDayStartIso(deps.now()))]);
   const initial = row ? null : defaultIds(choices);
   // 규정 파일을 올리기 전에 켜면 모든 질문이 '문서에서 찾지 못했습니다'로 끝난다 — 비서마다 수를 보인다(못 읽으면 null)
@@ -72,20 +80,30 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps): Promi
     reason: row?.enabled_reason ?? null,
     dailyCap: row?.daily_cap ?? STAFF_ASK_DAILY_CAP.default,
     // 골라 둔 비서가 그 사이 고를 수 없게 됐으면(지움·끔·문서 찾기 끔) 빼고 보인다 — 화면에 체크 칸이 없어 뺄 수도 없다
-    agentIds: row ? row.agent_ids.filter((id) => choices.some((a) => a.id.toLowerCase() === id.toLowerCase())) : initial!,
+    agentIds: opts.regulationOnly
+      ? pickAutoStaffAgents(choices, orgId).map((a) => a.id)
+      : row ? row.agent_ids.filter((id) => choices.some((a) => a.id.toLowerCase() === id.toLowerCase())) : initial!,
     hasKey: !!row?.key_hash,
     todayCount,
-    defaultMissing: !row && initial!.length === 0,
+    defaultMissing: !opts.regulationOnly && !row && initial!.length === 0,
     choices: choices.map((a) => ({ id: a.id, name: a.name, description: a.description ?? null, docs: docsOf(a.id) })),
     recent,
+    regulationOnly: opts.regulationOnly === true,
   };
 }
 
 /** restoredAgents — 비서를 하나도 고르지 않고 켜서 되돌려 넣은 비서 이름(화면이 알린다) */
 export type StaffSaveResult = { ok: true; switched: 'on' | 'off' | null; enabled: boolean; restoredAgents: string[] } | { ok: false; status: number; message: string };
 
-export async function saveStaffSettings(orgId: string, raw: Record<string, unknown>, deps: StaffAdminDeps): Promise<StaffSaveResult> {
+export async function saveStaffSettings(orgId: string, raw: Record<string, unknown>, deps: StaffAdminDeps, opts: StaffAdminOptions = {}): Promise<StaffSaveResult> {
   const [row, choices] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps)]);
+  if (opts.regulationOnly) {
+    // 규정 비서 전용 — 비서는 자동(보낸 목록은 무시), 켤 때 사유를 적지 않았으면 정해 둔 문구로
+    const auto = pickAutoStaffAgents(choices, orgId).map((a) => a.id);
+    if (raw.enabled === true && auto.length === 0) return { ok: false, status: 409, message: REGULATION_ONLY_NO_AGENT };
+    const typed = typeof raw.reason === 'string' ? raw.reason.trim() : '';
+    raw = { ...raw, agentIds: auto, reason: raw.enabled === true && !typed ? REGULATION_ONLY_ENABLE_REASON : raw.reason };
+  }
   const allowed = new Set(choices.map((a) => a.id.toLowerCase()));
   const stillChoices = (ids: string[]) => ids.filter((id) => allowed.has(id.toLowerCase()));
   const body = { ...raw };
@@ -120,13 +138,34 @@ export async function saveStaffSettings(orgId: string, raw: Record<string, unkno
 }
 
 /** 새 열쇠 — 옛 링크는 그 순간 끊긴다. 열쇠는 돌려줄 뿐 저장하지 않는다 */
-export async function issueStaffKey(orgId: string, deps: StaffAdminDeps): Promise<{ key: string; replaced: boolean }> {
+export async function issueStaffKey(orgId: string, deps: StaffAdminDeps, opts: StaffAdminOptions = {}): Promise<{ key: string; replaced: boolean; enabled: boolean }> {
   const [row, choices] = await Promise.all([deps.loadSettings(orgId), choicesOf(orgId, deps)]);
   const key = randomBytes(32).toString('base64url');
-  await deps.upsert(row
+  const base: StaffSettingsDbRow = row
     ? { ...row, key_hash: staffKeyHash(key) }
-    : { organization_id: orgId, enabled: false, enabled_at: null, enabled_reason: null, key_hash: staffKeyHash(key), agent_ids: defaultIds(choices), daily_cap: STAFF_ASK_DAILY_CAP.default });
-  return { key, replaced: !!row?.key_hash };
+    : { organization_id: orgId, enabled: false, enabled_at: null, enabled_reason: null, key_hash: staffKeyHash(key), agent_ids: defaultIds(choices), daily_cap: STAFF_ASK_DAILY_CAP.default };
+  let next = base;
+  if (opts.regulationOnly) {
+    // 규정 비서 전용 — 링크를 만들면 바로 켠다(쓸 비서가 없으면 링크만). 이미 켜져 있으면 켠 때·사유는 그대로
+    const auto = pickAutoStaffAgents(choices, orgId).map((a) => a.id);
+    if (auto.length > 0) {
+      const already = base.enabled && base.enabled_at && base.enabled_reason;
+      next = {
+        ...base, agent_ids: auto, enabled: true,
+        enabled_at: already ? base.enabled_at : new Date(deps.now()).toISOString(),
+        enabled_reason: already ? base.enabled_reason : REGULATION_ONLY_ENABLE_REASON,
+      };
+    }
+  }
+  await deps.upsert(next);
+  return { key, replaced: !!row?.key_hash, enabled: next.enabled };
+}
+
+/** 이 기관이 '규정 비서 전용'(0144)인가 — 라우트가 읽어 넘긴다. 못 읽으면 던진다(라우트가 503) */
+export async function readRegulationOnly(orgId: string): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.from('organizations').select('regulation_only').eq('id', orgId).maybeSingle();
+  if (error) throw error;
+  return data?.regulation_only === true;
 }
 
 /** 설정 행 쓰기에 쓰는 Supabase 클라이언트의 꼴(시험이 바꿔 끼운다) */
@@ -158,12 +197,7 @@ export function staffAdminDeps(): StaffAdminDeps {
       if (error) throw error;
       return data;
     },
-    async loadOrgAgents(orgId) {
-      const { data, error } = await supabaseAdmin.from('agents').select(STAFF_AGENT_COLUMNS)
-        .eq('organization_id', orgId).eq('tier', 'official').is('deleted_at', null).order('display_order', { ascending: true }).order('name', { ascending: true }).limit(500);
-      if (error) throw error;
-      return data ?? [];
-    },
+    loadOrgAgents: loadOrgOfficialAgents,
     async countToday(orgId, dayStart) {
       const { count, error } = await supabaseAdmin.from('staff_ask_logs').select('id', { count: 'exact', head: true })
         .eq('organization_id', orgId).gte('created_at', dayStart).in('result', ['answering', 'answered', 'no_source']);

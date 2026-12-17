@@ -88,6 +88,20 @@ export function isStaffAgentChoice(a: StaffAgentRow | null, orgId: string): a is
   return !!caps && typeof caps === 'object' && !Array.isArray(caps) && 'doc_search' in caps;
 }
 
+/**
+ * '규정 비서 전용' 기관(0144)의 직원 창 비서(2026-12-16) — 따로 고르지 않고 비서 관리에서 '노출 중'인 문서 찾기 비서 전부.
+ * 받은 순서(표시 순서·이름)대로 STAFF_ASK_AGENTS_MAX개까지
+ */
+export function pickAutoStaffAgents<T extends StaffAgentRow>(rows: T[], orgId: string): T[] {
+  return rows.filter((a) => isStaffAgentChoice(a, orgId)).slice(0, STAFF_ASK_AGENTS_MAX);
+}
+
+/** '규정 비서 전용' 기관은 켤 때 사유를 묻지 않는다 — 보안 기록에 이 문구로 남긴다(DB CHECK가 사유를 요구) */
+export const REGULATION_ONLY_ENABLE_REASON = '규정 비서 전용 기관 — 관리자가 켬';
+
+/** '규정 비서 전용' 기관에서 쓸 비서가 없을 때 */
+export const REGULATION_ONLY_NO_AGENT = "직원 창에 나올 비서가 없습니다 — '비서 관리'에서 '참고 문서 찾기'를 켠 비서를 '노출 중'으로 두세요.";
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type StaffSettingsInput = { enabled: boolean; reason: string | null; agentIds: string[]; dailyCap: number };

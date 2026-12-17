@@ -16,10 +16,12 @@ import { isStoppedOrgStatus } from '@/lib/org-status';
 import { streamGroundedAnswer } from '@/lib/answer-stream';
 import {
   STAFF_ASK_ANSWER_MAX_TOKENS, STAFF_ASK_CUT_NOTICE, STAFF_ASK_MESSAGES, STAFF_ASK_QUESTION_MAX,
-  isStaffAgentChoice, isStaffKey, staffAskGuide, type StaffAgentRow,
+  isStaffAgentChoice, isStaffKey, pickAutoStaffAgents, staffAskGuide, type StaffAgentRow,
 } from './spec';
 
-export type StaffOrg = { id: string; name: string; status: string | null; logo_url: string | null; theme_color: string | null; type: string | null; allowed_ips: string[] | null };
+export type StaffOrg = { id: string; name: string; status: string | null; logo_url: string | null; theme_color: string | null; type: string | null; allowed_ips: string[] | null;
+  /** '규정 비서 전용'(0144) — 참이면 직원 창 비서는 노출 중인 문서 찾기 비서 전부 */
+  regulation_only?: boolean | null };
 export type StaffSettingsRow = { organization_id: string; enabled: boolean; agent_ids: string[]; daily_cap: number };
 export type StaffAgent = StaffAgentRow & { name: string; description: string | null; department_id: string; model_id: string | null; system_prompt: string | null };
 export type StaffLogPatch = { result: 'answered' | 'no_source' | 'rejected' | 'unavailable'; input_tokens?: number; output_tokens?: number };
@@ -30,6 +32,8 @@ export interface StaffAskDeps {
   loadOrg(orgId: string): Promise<StaffOrg | null>;
   /** 고른 id의 비서 행(없는 것은 빠짐) */
   loadAgents(ids: string[]): Promise<StaffAgent[]>;
+  /** 이 기관의 지우지 않은 공식 비서(표시 순서·이름) — '규정 비서 전용' 기관만 부른다 */
+  loadOrgAgents?(orgId: string): Promise<StaffAgent[]>;
   orgBudgetExhausted(orgId: string): Promise<boolean>;
   claim(orgId: string, agentId: string, dayStart: string, cap: number): Promise<{ status: 'ok' | 'capped'; id?: string }>;
   passesFilter(departmentId: string, text: string): Promise<boolean>;
@@ -59,7 +63,7 @@ export const staffKeyHash = (key: string): string => createHash('sha256').update
 const reject = (status: number, code: string, message: string): StaffRejection => ({ ok: false, status, code, message });
 
 /** 열쇠·켜짐·기관 상태·접속 허용 IP·고른 비서 — 질문·설정·원본 요청이 모두 이것으로 시작한다 */
-export async function resolveStaffAccess(key: unknown, ip: string | null, deps: Pick<StaffAskDeps, 'loadSettingsByKeyHash' | 'loadOrg' | 'loadAgents'>): Promise<StaffAccess | StaffRejection> {
+export async function resolveStaffAccess(key: unknown, ip: string | null, deps: Pick<StaffAskDeps, 'loadSettingsByKeyHash' | 'loadOrg' | 'loadAgents' | 'loadOrgAgents'>): Promise<StaffAccess | StaffRejection> {
   if (!isStaffKey(key)) return reject(401, 'bad_key', STAFF_ASK_MESSAGES.badKey);
   const settings = await deps.loadSettingsByKeyHash(staffKeyHash(key));
   if (!settings) return reject(401, 'bad_key', STAFF_ASK_MESSAGES.badKey);
@@ -68,11 +72,18 @@ export async function resolveStaffAccess(key: unknown, ip: string | null, deps: 
   // 허용 목록이 있으면 주소를 모를 때도 닫는다 — 로그인 없는 창이라 열쇠 다음 칸이 이것뿐이다(isIpAllowed는 모르면 연다)
   const allowed = org.allowed_ips ?? [];
   if (allowed.length > 0 && (!ip || !isIpAllowed(ip, allowed))) return reject(403, 'ip_blocked', STAFF_ASK_MESSAGES.ipBlocked);
-  const rows = settings.agent_ids.length ? await deps.loadAgents(settings.agent_ids) : [];
-  const byId = new Map(rows.map((a) => [a.id.toLowerCase(), a]));
-  const agents = settings.agent_ids
-    .map((id) => byId.get(id.toLowerCase()) ?? null)
-    .filter((a): a is StaffAgent => !!a && isStaffAgentChoice(a, org.id));
+  let agents: StaffAgent[];
+  if (org.regulation_only === true) {
+    // 규정 비서 전용 — 따로 고른 목록이 아니라 지금 노출 중인 문서 찾기 비서 전부(비서 관리에서 노출을 끄면 바로 빠짐)
+    if (!deps.loadOrgAgents) throw new Error('staff-ask: loadOrgAgents missing');
+    agents = pickAutoStaffAgents(await deps.loadOrgAgents(org.id), org.id);
+  } else {
+    const rows = settings.agent_ids.length ? await deps.loadAgents(settings.agent_ids) : [];
+    const byId = new Map(rows.map((a) => [a.id.toLowerCase(), a]));
+    agents = settings.agent_ids
+      .map((id) => byId.get(id.toLowerCase()) ?? null)
+      .filter((a): a is StaffAgent => !!a && isStaffAgentChoice(a, org.id));
+  }
   if (agents.length === 0) return reject(503, 'no_agent', STAFF_ASK_MESSAGES.noAgent);
   return { ok: true, org, settings, agents };
 }

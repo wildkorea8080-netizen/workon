@@ -13,6 +13,14 @@ import type { StaffAskDeps } from './service';
 export const STAFF_AGENT_COLUMNS =
   'id, name, description, organization_id, department_id, tier, visibility, is_active, is_published, deleted_at, agent_type, app_definition, capabilities, model_id, system_prompt';
 
+/** 이 기관의 지우지 않은 공식 비서(표시 순서·이름) — 직원 창 판정은 isStaffAgentChoice가 한다 */
+export async function loadOrgOfficialAgents(orgId: string) {
+  const { data, error } = await supabaseAdmin.from('agents').select(STAFF_AGENT_COLUMNS)
+    .eq('organization_id', orgId).eq('tier', 'official').is('deleted_at', null).order('display_order', { ascending: true }).order('name', { ascending: true }).limit(500);
+  if (error) throw error;
+  return data ?? [];
+}
+
 export function staffAskDeps(): StaffAskDeps {
   return {
     async loadSettingsByKeyHash(hash) {
@@ -21,7 +29,7 @@ export function staffAskDeps(): StaffAskDeps {
       return data;
     },
     async loadOrg(orgId) {
-      const { data, error } = await supabaseAdmin.from('organizations').select('id, name, status, logo_url, theme_color, type, allowed_ips').eq('id', orgId).maybeSingle();
+      const { data, error } = await supabaseAdmin.from('organizations').select('id, name, status, logo_url, theme_color, type, allowed_ips, regulation_only').eq('id', orgId).maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -31,6 +39,7 @@ export function staffAskDeps(): StaffAskDeps {
       if (error) throw error;
       return data ?? [];
     },
+    loadOrgAgents: loadOrgOfficialAgents,
     async orgBudgetExhausted(orgId) {
       const status = await organizationBudgetStatus(orgId);
       return !!status && status.used >= status.limit;
