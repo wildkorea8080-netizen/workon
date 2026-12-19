@@ -3,6 +3,14 @@
 
 
 
+## 2026-12-19(오전): 읽힌 문서가 없을 때 직원 창·시민 상담 창
+
+- 계기: 규정 파일을 올리기 전의 협회처럼 비서에 읽힌 문서가 없으면 문서 찾기가 NODA도 부르지 않고 근거 안내도 붙이지 않아, 로그인 없는 창이 참고 자료 없이 모델을 불러 일반 지식으로 쓴 답이 규정 답처럼 나갈 수 있었다.
+- 코드: `92bcee8`·`9b0af0c`(fix·docs) — `prepareLikeChat`이 `searched`(찾을 곳이 있었는가)를 싣고, 거짓이면 직원 창은 `STAFF_ASK_MESSAGES.noDocuments`, 시민 상담 창은 `PUBLIC_ASK_MESSAGES.noDocuments`(연락처와 함께)로 답하고 `no_source`로 기록(토큰 없음). 문서가 있는데 근거를 못 찾은 것·로그인한 대화는 그대로. 규정 비서 전용 기관 관리자 '직원 바로 묻기' 2번 칸 제목 '직원 창에 나오는 비서'. `tests/batch-0464`. 마이그레이션 없음.
+- 배포 전: 적용할 마이그레이션 없음, `db:drift` 어긋남 없음, tsc 0, 전체 시험 617파일 6,431개 통과.
+- Preview `dpl_7jcnqYYWEmFu7j3taGeswiL1imzk` Ready → `main` fast-forward(앞 배포 기록 커밋 `e6eaad5` 함께) → 운영 `dpl_GeLUCb6CiZuEXUFuoS4uoq8hxBir` Ready.
+- 배포 뒤: 로그인 없는 API 401·관리자 직원 바로 묻기 403·`/staff` 200(`no-referrer`)·`/api/staff` 401, 실행기 심장 박동 정상·pg_net 36번 200·critical/error 없음·마지막 마이그레이션 0144. 운영 직원 창에서 질문해 보지는 않음.
+
 ## 2026-12-17(오후): 직원 창 비서 고르기·로그인 뒤 이동·공용 로그인 로고
 
 - 계기: 사용자 지적 셋 — 직원 창의 비서 고르기가 머리 오른쪽 끝에 작게 있어 잘 안 보임, 규정 비서 전용 기관 관리자로 로그인하면 옛 직원 화면이 먼저 나옴, 로그인 전 `/login`에 협회 로고가 나옴.
