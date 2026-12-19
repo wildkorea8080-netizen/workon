@@ -39,7 +39,8 @@ export interface PublicAskDeps {
   claim(orgId: string, ipHash: string, dayStart: string, ipCap: number, orgCap: number): Promise<{ status: 'ok' | 'capped_ip' | 'capped_org'; id?: string }>;
   /** 개인정보·금지어 — 걸리면 false */
   passesFilter(departmentId: string, text: string): Promise<boolean>;
-  prepare(agentId: string, orgId: string, query: string, previousQuestion?: string): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string } | null>;
+  /** `searched: false` = 찾을 문서가 없었다(읽힌 상담 비서 문서도 공통 문서도 없음) */
+  prepare(agentId: string, orgId: string, query: string, previousQuestion?: string): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string; searched?: boolean } | null>;
   resolveModel(requested: string | null, orgId: string): Promise<string>;
   stream(req: LlmRequest): AsyncGenerator<LlmStreamEvent>;
   finishLog(id: string, patch: LogPatch): Promise<void>;
@@ -131,12 +132,22 @@ export async function askPublic(
       await finish({ result: 'unavailable', question: question.slice(0, PUBLIC_ASK_STORED_QUESTION_MAX) });
       return reject(503, 'unavailable', PUBLIC_ASK_MESSAGES.unavailable);
     }
+    // 읽힌 안내 자료가 없으면 모델을 부르지 않는다(2026-12-19) — 참고 자료 없이 부르면 일반 지식으로 쓴 답이 기관 안내처럼 보일 수 있다
+    if (prepared.searched === false) {
+      await finish({ result: 'no_source', question: question.slice(0, PUBLIC_ASK_STORED_QUESTION_MAX), answer: PUBLIC_ASK_MESSAGES.noDocuments, sources: [] });
+      return { ok: true, events: noDocumentsAnswer(contacts) };
+    }
     const model = await deps.resolveModel(agent.model_id, org.id);
     return { ok: true, events: answer({ org, agent, question, prepared, model, finish, contacts }, deps) };
   } catch (err) {
     await finish({ result: 'unavailable' }).catch(() => {});
     throw err;
   }
+}
+
+async function* noDocumentsAnswer(contacts: PublicAskContact[]): AsyncGenerator<PublicAskEvent> {
+  yield { type: 'delta', text: PUBLIC_ASK_MESSAGES.noDocuments };
+  yield { type: 'done', found: false, sources: [], unverified: [], weekdayNote: null, contacts };
 }
 
 async function* answer(

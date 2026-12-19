@@ -125,7 +125,7 @@ export default function StaffAskPanel() {
       </section>
 
       <section className="rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
-        <h2 className="text-base font-semibold text-slate-900">2. 직원이 쓸 비서</h2>
+        <h2 className="text-base font-semibold text-slate-900">{auto ? '2. 직원 창에 나오는 비서' : '2. 직원이 쓸 비서'}</h2>
         {auto ? (
           <p className="mt-1 text-xs leading-5 text-slate-500">
             <Link href="/admin/agents" className="font-semibold underline">비서 관리</Link>에서 &lsquo;참고 문서 찾기&rsquo;를 켜고 &lsquo;노출 중&rsquo;인 비서가 자동으로 나옵니다({STAFF_ASK_AGENTS_MAX}개까지, 표시 순서대로).

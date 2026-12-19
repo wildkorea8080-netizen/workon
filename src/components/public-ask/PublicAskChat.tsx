@@ -106,7 +106,7 @@ export default function PublicAskChat({ slug, config, embed, endpoint }: { slug:
                     <p className="mt-1 text-[12px] text-amber-700">안내 자료에서 확인되지 않은 숫자가 있습니다: {t.unverified.join(' · ')} — 담당 부서에 확인해 주세요.</p>
                   )}
                   {t.state === 'done' && t.weekdayNote && <p className="mt-1 text-[12px] text-amber-700">{t.weekdayNote}</p>}
-                  {t.state === 'done' && t.found === false && <p className="mt-2 text-[12px] text-slate-500">{PUBLIC_ASK_MESSAGES.noSource}</p>}
+                  {t.state === 'done' && t.found === false && t.answer !== PUBLIC_ASK_MESSAGES.noDocuments && <p className="mt-2 text-[12px] text-slate-500">{PUBLIC_ASK_MESSAGES.noSource}</p>}
                 </>
               )}
             </div>

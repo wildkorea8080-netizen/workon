@@ -37,7 +37,8 @@ export interface StaffAskDeps {
   orgBudgetExhausted(orgId: string): Promise<boolean>;
   claim(orgId: string, agentId: string, dayStart: string, cap: number): Promise<{ status: 'ok' | 'capped'; id?: string }>;
   passesFilter(departmentId: string, text: string): Promise<boolean>;
-  prepare(agentId: string, orgId: string, query: string, previousQuestion?: string): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string } | null>;
+  /** `searched: false` = 찾을 문서가 없었다(읽힌 비서 문서도 공통 문서도 없음) */
+  prepare(agentId: string, orgId: string, query: string, previousQuestion?: string): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string; searched?: boolean } | null>;
   resolveModel(requested: string | null, orgId: string): Promise<string>;
   stream(req: LlmRequest): AsyncGenerator<LlmStreamEvent>;
   finishLog(id: string, patch: StaffLogPatch): Promise<void>;
@@ -148,12 +149,22 @@ export async function askStaff(
       await finish({ result: 'unavailable' });
       return reject(503, 'unavailable', STAFF_ASK_MESSAGES.unavailable);
     }
+    // 읽힌 규정 파일이 없으면 모델을 부르지 않는다(2026-12-19) — 참고 자료 없이 부르면 일반 지식으로 쓴 답이 규정 답처럼 보일 수 있다
+    if (prepared.searched === false) {
+      await finish({ result: 'no_source' });
+      return { ok: true, events: noDocumentsAnswer() };
+    }
     const model = await deps.resolveModel(agent.model_id, org.id);
     return { ok: true, events: answer({ org, agent, question, prepared, model, finish }, deps) };
   } catch (err) {
     await finish({ result: 'unavailable' }).catch(() => {});
     throw err;
   }
+}
+
+async function* noDocumentsAnswer(): AsyncGenerator<StaffAskEvent> {
+  yield { type: 'delta', text: STAFF_ASK_MESSAGES.noDocuments };
+  yield { type: 'done', found: false, chunks: [], unverified: [], weekdayNote: null };
 }
 
 async function* answer(

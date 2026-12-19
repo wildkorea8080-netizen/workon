@@ -745,7 +745,7 @@ export async function prepareLikeChat(
     viewerDepartmentId?: string;
   },
   deps: DocSearchDeps = defaultDeps
-): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string } | null> {
+): Promise<{ chunks: RetrievedChunk[]; systemAddendum?: string; searched: boolean } | null> {
   const cap = createDocSearch(deps);
   const pre = await cap.preflight!({ organizationId: input.organizationId, agentId: input.agentId, message: input.query, skipDocuments: false, ...(input.previousQuestion ? { previousQuestion: input.previousQuestion } : {}) });
   if (!pre.ok) return null;
@@ -764,7 +764,11 @@ export async function prepareLikeChat(
     skipDocuments: false,
   } as TurnContext;
   const out = await cap.prepare!(ctx);
-  return { chunks: out.chunks ?? [], ...(out.systemAddendum ? { systemAddendum: out.systemAddendum } : {}) };
+  // 찾을 곳이 있었는가(2026-12-19) — 읽힌 비서 문서도 근거가 될 공통 문서도 없으면 preflight가 NODA를 부르지 않고 근거 안내도 붙지 않는다.
+  // 로그인 없는 직원 창·시민 창은 그때 모델을 부르지 않고 정해 둔 안내로 답한다(근거 없는 답이 규정 답처럼 보이지 않게)
+  const carry = pre.carry as DocSearchCarry;
+  const searched = !carry.skipped && (carry.result !== undefined || carry.common !== undefined);
+  return { chunks: out.chunks ?? [], ...(out.systemAddendum ? { systemAddendum: out.systemAddendum } : {}), searched };
 }
 
 /** 이어지는 질문으로 볼 만큼 짧은 질문(공백 뺀 글자 수) — 긴 질문은 혼자서 뜻이 선다 */
