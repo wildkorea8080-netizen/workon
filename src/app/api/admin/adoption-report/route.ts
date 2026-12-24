@@ -43,7 +43,8 @@ export async function GET(request: NextRequest) {
       const { count, error } = await supabaseAdmin.from('usage_logs').select('id', { count: 'exact', head: true })
         .eq('action', 'staff_ask').in('department_id', actor.managedDepartmentIds).is('details->>kind', null)
         .gte('created_at', from).lt('created_at', to);
-      if (error || count === null) throw new Error('staff_ask count');
+      if (error) throw error;
+      if (count === null) throw new Error('staff_ask count');
       return count;
     };
     const [current, prior, staffNow, staffPrior] = await Promise.all([call(month), call(previous), staffAnswers(month), staffAnswers(previous)]);
@@ -55,7 +56,7 @@ export async function GET(request: NextRequest) {
     };
     if (request.nextUrl.searchParams.get('format') === 'hwpx') {
       const org = await supabaseAdmin.from('organizations').select('name').eq('id', actor.organizationId).maybeSingle();
-      if (org.error) throw new Error('organization name');
+      if (org.error) throw org.error;
       const file = await adoptionReportHwpxFile({ ...data, organizationName: org.data?.name ?? null, createdAt: new Date() });
       if (!file.ok) return jsonError(file.message, file.status);
       return new NextResponse(new Uint8Array(file.bytes), { headers: adoptionHwpxHeaders(month) });

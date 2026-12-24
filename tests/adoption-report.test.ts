@@ -8,7 +8,11 @@ const state = vi.hoisted(() => ({ admin: true, managed: ['d1', 'd2'] as string[]
 vi.mock('@/lib/auth', () => ({ getServerAuthSession: async () => ({ user: { id: 'u1' } }), isAdminSession: () => state.admin }));
 vi.mock('@/lib/actor-scope', () => ({ getActorScope: async () => ({ userId: 'u1', departmentId: 'd1', organizationId: 'o1', managedDepartmentIds: state.managed }) }));
 vi.mock('@/lib/supabaseAdmin', () => ({
-  supabaseAdmin: { rpc: async (name: string, args: Record<string, unknown>) => { state.rpc.push([name, args]); return { data: state.error ? null : state.result, error: state.error }; } },
+  supabaseAdmin: {
+    rpc: async (name: string, args: Record<string, unknown>) => { state.rpc.push([name, args]); return { data: state.error ? null : state.result, error: state.error }; },
+    // 직원 바로 묻기 답변 수(2026-12-25) — 사용 기록의 머리 수
+    from: () => { const q: Record<string, unknown> = {}; for (const m of ['select', 'eq', 'in', 'is', 'gte']) q[m] = () => q; q.lt = async () => ({ count: 4, error: null }); return q; },
+  },
 }));
 
 import {

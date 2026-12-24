@@ -24,7 +24,7 @@ export default function AdoptionReport() {
 
   useEffect(() => {
     let active = true;
-    setLoading(true); setError(null);
+    setLoading(true); setError(null); setHwpxError(null);
     fetch(`/api/admin/adoption-report?month=${encodeURIComponent(month)}`)
       .then((r) => r.json())
       .then((body) => { if (!active) return; if (body?.ok) setReport(body.data as Report); else { setReport(null); setError(body?.error?.message ?? '도입 현황을 불러오지 못했습니다.'); } })
