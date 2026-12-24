@@ -58,7 +58,8 @@ export type StaffChunk = Pick<RetrievedChunk, 'documentId' | 'documentTitle' | '
 
 export type StaffAskEvent =
   | { type: 'delta'; text: string }
-  | { type: 'done'; found: boolean; chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null }
+  /** `handoffId`(2026-12-24, 0145) — 이 답의 기록 번호. 답이 문서를 인용하지 못했을 때 화면이 '담당자에게 질문 남기기'에 싣는다 */
+  | { type: 'done'; found: boolean; chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null; handoffId?: string }
   /** 답 뒤 이어 물을 질문(2026-12-24) — `done` 뒤에 따로 온다(근거 칩이 이것을 기다리지 않게). 없으면 오지 않는다 */
   | { type: 'followups'; questions: string[] }
   | { type: 'error'; message: string };
@@ -158,26 +159,26 @@ export async function askStaff(
     // 읽힌 규정 파일이 없으면 모델을 부르지 않는다(2026-12-19) — 참고 자료 없이 부르면 일반 지식으로 쓴 답이 규정 답처럼 보일 수 있다
     if (prepared.searched === false) {
       await finish({ result: 'no_source' });
-      return { ok: true, events: noDocumentsAnswer() };
+      return { ok: true, events: noDocumentsAnswer(logId) };
     }
     const model = await deps.resolveModel(agent.model_id, org.id);
-    return { ok: true, events: answer({ org, agent, question, prepared, model, finish }, deps) };
+    return { ok: true, events: answer({ org, agent, question, prepared, model, finish, logId }, deps) };
   } catch (err) {
     await finish({ result: 'unavailable' }).catch(() => {});
     throw err;
   }
 }
 
-async function* noDocumentsAnswer(): AsyncGenerator<StaffAskEvent> {
+async function* noDocumentsAnswer(logId: string): AsyncGenerator<StaffAskEvent> {
   yield { type: 'delta', text: STAFF_ASK_MESSAGES.noDocuments };
-  yield { type: 'done', found: false, chunks: [], unverified: [], weekdayNote: null };
+  yield { type: 'done', found: false, chunks: [], unverified: [], weekdayNote: null, handoffId: logId };
 }
 
 async function* answer(
-  run: { org: StaffOrg; agent: StaffAgent; question: string; prepared: { chunks: RetrievedChunk[]; systemAddendum?: string }; model: string; finish: (patch: StaffLogPatch) => Promise<void> },
+  run: { org: StaffOrg; agent: StaffAgent; question: string; prepared: { chunks: RetrievedChunk[]; systemAddendum?: string }; model: string; finish: (patch: StaffLogPatch) => Promise<void>; logId: string },
   deps: StaffAskDeps,
 ): AsyncGenerator<StaffAskEvent> {
-  const { org, agent, question, prepared, model, finish } = run;
+  const { org, agent, question, prepared, model, finish, logId } = run;
   const system = buildSystemPrompt(agent.system_prompt, [prepared.systemAddendum, staffAskGuide(org.name), todayAddendum()]);
   let text = '';
   let usage: LlmUsage | null = null;
@@ -196,7 +197,7 @@ async function* answer(
   const weekdayNote = wrongDays.length ? weekdayCheckNote(wrongDays, '직접 확인하세요') : null;
   if (usage) await deps.logUsage(agent.department_id, agent.id, usage);
   await finish({ result: found ? 'answered' : 'no_source', input_tokens: usage?.input_tokens ?? 0, output_tokens: usage?.output_tokens ?? 0 });
-  yield { type: 'done', found, chunks: prepared.chunks.map(toStaffChunk), unverified, weekdayNote };
+  yield { type: 'done', found, chunks: prepared.chunks.map(toStaffChunk), unverified, weekdayNote, handoffId: logId };
 
   // 답 뒤 이어 물을 질문(2026-12-24) — 답은 이미 끝났다. 근거로 답했을 때만 작은 호출 한 번, 실패는 삼킨다(답의 실패로 보이지 않게)
   if (!found || !deps.complete || !deps.followUpModel) return;

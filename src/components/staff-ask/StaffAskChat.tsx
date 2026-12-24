@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import SourcePanel, { type SourceDocAccess } from '@/components/chat/SourcePanel';
 import { FollowUpChips } from '@/components/chat/FollowUpChips';
+import { StaffHandoff } from './StaffHandoff';
 import { fillFollowUp } from '@/lib/follow-up-spec';
 import { SOURCE_DOCK_PAD_CLASS } from '@/components/chat/source-dock';
 import { citationNumber, linkCitations, sourceChipLabel, sourceNumber } from '@/components/chat/source-label';
@@ -72,6 +73,8 @@ export default function StaffAskChat() {
   const [draft, setDraft] = useState('');
   // 답 뒤 이어 물을 질문(2026-12-24) — 마지막 답 하나에만, 이 탭에만
   const [followUps, setFollowUps] = useState<{ at: number; questions: string[] } | null>(null);
+  // 담당자에게 질문 남기기(2026-12-24, 0145) — 마지막 답의 기록 번호. 이 탭에만(새 질문을 보내면 버린다)
+  const [handoff, setHandoff] = useState<{ at: number; logId: string } | null>(null);
   const askSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   /** 다시 받는 중 — 바꿀 마지막 질문은 가린다 */
@@ -174,10 +177,11 @@ export default function StaffAskChat() {
     if (mode === 'new') setDraft('');
     setPending({ question: q, answer: '', agentId });
     let answer = '';
-    let done: { chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null } | null = null;
+    let done: { chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null; handoffId: string | null } | null = null;
     let error: string | null = null;
     const seq = ++askSeq.current;
     setFollowUps(null);
+    setHandoff(null);
     // 답을 화면·이력에 확정한다 — `done`이 오면 바로(뒤따르는 이어 물을 질문을 기다리지 않는다), 끝내 안 왔으면 읽기가 끝난 뒤. 한 번만
     let finished = false;
     let turnAt = 0;
@@ -200,6 +204,7 @@ export default function StaffAskChat() {
       setBusy(false);
       setTimeout(() => bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
       turnAt = turn.at;
+      if (done && !error && done.handoffId && askSeq.current === seq) setHandoff({ at: turn.at, logId: done.handoffId });
     };
     try {
       const res = await fetch('/api/staff', { method: 'POST', headers: { 'Content-Type': 'application/json', [STAFF_KEY_HEADER]: key }, body: JSON.stringify({ agentId, question: q, previousQuestion }) });
@@ -218,10 +223,10 @@ export default function StaffAskChat() {
           while ((cut = buf.indexOf('\n\n')) >= 0) {
             const line = buf.slice(0, cut).replace(/^data: /, '');
             buf = buf.slice(cut + 2);
-            let ev: { type?: string; text?: string; chunks?: StaffChunk[]; unverified?: string[]; weekdayNote?: string | null; message?: string; questions?: unknown };
+            let ev: { type?: string; text?: string; chunks?: StaffChunk[]; unverified?: string[]; weekdayNote?: string | null; message?: string; questions?: unknown; handoffId?: unknown };
             try { ev = JSON.parse(line); } catch { continue; }
             if (ev.type === 'delta' && ev.text) { answer += ev.text; setPending((p) => (p ? { ...p, answer } : p)); }
-            else if (ev.type === 'done') { done = { chunks: ev.chunks ?? [], unverified: ev.unverified ?? [], weekdayNote: typeof ev.weekdayNote === 'string' ? ev.weekdayNote : null }; finalize(); }
+            else if (ev.type === 'done') { done = { chunks: ev.chunks ?? [], unverified: ev.unverified ?? [], weekdayNote: typeof ev.weekdayNote === 'string' ? ev.weekdayNote : null, handoffId: typeof ev.handoffId === 'string' ? ev.handoffId : null }; finalize(); }
             // 답 뒤 이어 물을 질문(2026-12-24) — 답이 확정된 뒤에 온다. 그 사이 새 질문을 보냈으면 버린다. 이 탭에만 든다(브라우저 저장에 넣지 않음)
             else if (ev.type === 'followups') {
               const questions = Array.isArray(ev.questions) ? ev.questions.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 3) : [];
@@ -410,6 +415,10 @@ export default function StaffAskChat() {
                         {isLast && !busy && <button type="button" onClick={editLast} className="hover:text-ws-accent">질문 고쳐 묻기</button>}
                       </div>
                     </>
+                  )}
+                  {/* 답이 문서를 하나도 인용하지 못했으면 담당자에게 남길 수 있다 — 눌러야 저장된다 */}
+                  {!t.failed && isLast && !busy && key && handoff && handoff.at === t.at && citedNumbers(t.answer, t.chunks).length === 0 && (
+                    <StaffHandoff key={handoff.logId} staffKey={key} logId={handoff.logId} question={t.question} />
                   )}
                   {!t.failed && isLast && !busy && followUps && followUps.at === t.at && (
                     <FollowUpChips questions={followUps.questions} onPick={(q) => setDraft((cur) => fillFollowUp(cur, q))} />

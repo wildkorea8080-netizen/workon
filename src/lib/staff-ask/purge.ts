@@ -11,5 +11,10 @@ export async function purgeStaffAskLogs(now: number = Date.now()): Promise<{ del
     await logSystem({ level: 'warning', category: 'database', message: '지난 직원 바로 묻기 기록을 지우지 못했습니다', details: { code: error.code ?? 'error' } });
     return null;
   }
+  // 직원이 남긴 질문(0145)도 같은 기간 뒤 지운다
+  const handoffs = await supabaseAdmin.from('staff_ask_handoffs').delete({ count: 'exact' }).lt('created_at', cutoff);
+  if (handoffs.error) {
+    await logSystem({ level: 'warning', category: 'database', message: '지난 직원이 남긴 질문을 지우지 못했습니다', details: { code: handoffs.error.code ?? 'error' } });
+  }
   return { deleted: count ?? 0 };
 }
