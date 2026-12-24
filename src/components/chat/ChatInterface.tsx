@@ -49,6 +49,9 @@ import { questionText, readRevision, revisionEligibility, type RevisionView } fr
 import { canRegenerate, REDO_FAILED } from './redo-turn';
 import { localMessageId } from './local-message-id';
 import { ANSWER_REWRITES, ANSWER_REWRITE_HINT } from '@/lib/answer-rewrite';
+import { FOLLOW_UP_BUTTON_HINT, FOLLOW_UP_BUTTON_LABEL, FOLLOW_UP_EMPTY_MESSAGE, FOLLOW_UP_FAILED_MESSAGE } from '@/lib/follow-up-spec';
+import { FollowUpChips } from '@/components/chat/FollowUpChips';
+import { useInFlight } from '@/lib/use-in-flight';
 import { STOP_FAILED, STOPPED_EMPTY_TEXT } from '@/lib/assistant/stop-spec';
 import AnswerRevision from './AnswerRevision';
 import AnswerExport from './AnswerExport';
@@ -232,6 +235,16 @@ export default function ChatInterface({
   // '답변 다시 받기·질문 고쳐 묻기'(2026-11-28) — 마지막 턴을 지우는 중·실패 글
   const [redoBusy, setRedoBusy] = useState(false);
   const [redoError, setRedoError] = useState<string | null>(null);
+  // 이어 물을 질문(2026-12-24) — 마지막 답 아래 단추를 누를 때만 AI를 한 번 부른다. 그 답(savedId)에만 보이고 저장하지 않는다
+  const [followUps, setFollowUps] = useState<{ messageId: string; questions: string[]; note: string | null } | null>(null);
+  const followUpFlight = useInFlight();
+  const loadFollowUps = (messageId: string) => followUpFlight.run('follow-ups', async () => {
+    const r = await requestJson(`/api/messages/${encodeURIComponent(messageId)}/follow-ups`, { method: 'POST' });
+    if (!r.ok) { setFollowUps({ messageId, questions: [], note: serverErrorText(r.body, FOLLOW_UP_FAILED_MESSAGE) }); return; }
+    const raw = (r.body as { data?: { questions?: unknown } } | null)?.data?.questions;
+    const questions = Array.isArray(raw) ? raw.filter((q): q is string => typeof q === 'string' && q.trim().length > 0).slice(0, 3) : [];
+    setFollowUps({ messageId, questions, note: questions.length === 0 ? FOLLOW_UP_EMPTY_MESSAGE : null });
+  });
   // 답변 멈추기(2026-11-28) — 받고 있는 답(대화·답 id는 meta로 받음). 입력형 앱 실행은 멈추지 않는다
   const stopTargetRef = useRef<{ conversationId: string; messageId: string } | null>(null);
   const [stopState, setStopState] = useState<'idle' | 'ready' | 'stopping'>('idle');
@@ -1222,8 +1235,20 @@ export default function ChatInterface({
                     ))}
                   </span>
                 )}
+                {msg.content && !msg.error && followUps?.messageId !== msg.savedId && (
+                  <button type="button" disabled={isLoading || redoBusy || agentBlocked || followUpFlight.running !== null} title={FOLLOW_UP_BUTTON_HINT} onClick={() => void loadFollowUps(msg.savedId as string)} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">
+                    {followUpFlight.running !== null ? '질문을 만드는 중…' : FOLLOW_UP_BUTTON_LABEL}
+                  </button>
+                )}
                 {redoBusy && <span role="status" className="text-slate-400">지우는 중…</span>}
                 {redoError && <span role="alert" className="text-red-600">{redoError}</span>}
+              </div>
+            )}
+            {/* 이어 물을 질문(2026-12-24) — 누르면 입력창에만 넣는다(보내지 않음). 마지막 답에만 */}
+            {index === messages.length - 1 && msg.role === 'assistant' && msg.savedId && followUps?.messageId === msg.savedId && (
+              <div className="ml-10">
+                <FollowUpChips questions={followUps.questions} disabled={isLoading} onPick={(q) => { setInputMessage(q); textareaRef.current?.focus(); }} />
+                {followUps.note && <p role="status" className="mt-1 text-xs text-slate-500">{followUps.note}</p>}
               </div>
             )}
             {msg.role === 'assistant' && msg.savedId && msg.content && !msg.error && !msg.refusal && (

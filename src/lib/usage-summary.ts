@@ -57,6 +57,7 @@ export const USAGE_ACTION_LABELS: Record<string, string> = {
   prompt_enhance: '프롬프트 다듬기',
   document_tag_suggest: '문서 태그 초안(AI)',
   answer_revised: '근거로 고쳐 쓰기(AI)',
+  follow_up_suggest: '이어 물을 질문 제안(AI)',
   public_ask: '시민 상담(AI)',
   staff_ask: '직원 바로 묻기(AI)',
   rag_eval_answer: '문서 찾기 평가 답변(AI)',

@@ -63,6 +63,7 @@ export default function StatsDashboard() {
       table_merged: '표 합치기',
       document_tag_suggest: '문서 태그 초안(AI)',
       answer_revised: '근거로 고쳐 쓰기(AI)',
+      follow_up_suggest: '이어 물을 질문 제안(AI)',
       public_ask: '시민 상담(AI)',
       staff_ask: '직원 바로 묻기(AI)',
       create_agent: '비서 생성',

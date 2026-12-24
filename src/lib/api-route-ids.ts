@@ -154,6 +154,7 @@ export const API_ROUTES: readonly string[] = [
   'forbidden-words',
   'forbidden-words/[id]',
   'messages/[id]/feedback',
+  'messages/[id]/follow-ups',
   'messages/[id]/revise',
   'models',
   'my-library',

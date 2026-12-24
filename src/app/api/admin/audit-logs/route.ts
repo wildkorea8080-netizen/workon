@@ -79,6 +79,7 @@ const ACTION_LABEL: Record<string, string> = {
   rag_eval_judge: '문서 찾기 평가 채점(AI)',
   app_batch_judge: '앱 일괄 실행 채점(AI)',
   answer_revised: '근거로 고쳐 쓰기(AI)',
+  follow_up_suggest: '이어 물을 질문 제안(AI)',
   public_ask: '시민 상담(AI)',
   staff_ask: '직원 바로 묻기(AI)',
   create_agent: '비서 생성',
