@@ -17,6 +17,7 @@ import TagVocabularyPanel, { type VocabularyState } from '@/components/admin/Tag
 import TagBatchDraft from '@/components/admin/TagBatchDraft';
 import { mergeSuggestedTags } from '@/lib/document-tag-suggest';
 import { actionErrorText, emptyListText, fetchOkJson } from '@/lib/ok-json';
+import { PII_CHECK_SKIPPED_NOTE } from '@/lib/pii-scan';
 
 /** 바꿀 옛 판 후보(0055) — 고른 비서 하나의 현재 판(지난 판·지우는 중 아님). 비서를 하나만 골랐을 때만 */
 export function replaceCandidates(docs: Document[], agentIds: string[]): Document[] {
@@ -693,6 +694,11 @@ export default function DocumentsManager() {
                           : '미연결'}
                       </span>
                       <ReadStatusChip doc={doc} />
+                      {doc.pii_check === 'skipped' && (
+                        <span className="text-xs px-2 py-0.5 rounded font-medium bg-slate-100 text-slate-600 whitespace-nowrap" title="글을 읽을 수 없는 파일(스캔 PDF 등)이라 개인정보가 들어 있는지 검사하지 못했습니다.">
+                          {PII_CHECK_SKIPPED_NOTE}
+                        </span>
+                      )}
                       {doc.effective_from && <span className="text-xs text-slate-500">시행 {doc.effective_from}</span>}
                     </div>
                     {doc.replaces_id && <p className="mt-1 text-xs text-slate-500">{editionNote(doc, documents)}</p>}

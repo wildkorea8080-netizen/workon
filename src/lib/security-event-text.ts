@@ -130,6 +130,23 @@ export function securityDetailParts(details: unknown, nameOf: (userId: string) =
     parts.push(`개인정보 꼴 ${Math.round(d.matches)}곳`);
   }
 
+  // 올릴 때 개인정보 차단(2026-12-24) — 종류와 건수·자리·파일 이름(찾은 값은 기록에 없다).
+  // 종류 이름은 검사기(pii-scan.ts)의 것과 같아야 한다 — 이 파일은 아무것도 가져오지 않아 따로 적는다(시험이 맞댄다)
+  if (d.reason === 'personal_info') {
+    const label: Record<string, [string, string]> = {
+      resident_number: ['주민등록번호 꼴', '곳'], card_number: ['카드번호 꼴', '곳'], mobile_phone: ['휴대전화 번호', '개'],
+    };
+    const found = (Array.isArray(d.findings) ? d.findings : [])
+      .map((f) => (f && typeof f === 'object' ? (f as Record<string, unknown>) : {}))
+      .filter((f) => typeof f.kind === 'string' && Object.prototype.hasOwnProperty.call(label, f.kind) && typeof f.count === 'number' && Number.isFinite(f.count) && f.count > 0)
+      .map((f) => `${label[f.kind as string][0]} ${Math.round(f.count as number)}${label[f.kind as string][1]}`);
+    if (found.length > 0) parts.push(`개인정보(${found.join(', ')})`);
+    const where: Record<string, string> = { document: '문서 올리기', org_api: '기관 API', library: '자료함', attachment: '대화 첨부' };
+    if (typeof d.where === 'string' && where[d.where]) parts.push(where[d.where]);
+    const file = clean(d.filename, 80);
+    if (file) parts.push(`파일: ${file}`);
+  }
+
   if (typeof d.target_user_id === 'string' && d.target_user_id) {
     const target = UUID.test(d.target_user_id)
       ? nameOf(d.target_user_id) ?? '(관리 범위 밖이거나 삭제된 계정)'

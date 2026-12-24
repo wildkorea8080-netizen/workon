@@ -114,6 +114,8 @@ export type Document = {
   created_at: string;
   updated_at: string;
   noda_status: NodaStatus | null;
+  /** 개인정보 검사 결과(2026-12-24) — 문서 목록이 `metadata.pii_check`를 풀어 싣는다. 'skipped' = 글을 읽지 못해 검사 못 함 */
+  pii_check?: string | null;
   noda_reason: string | null;
   noda_filename: string | null;
   noda_doc_id: string | null;

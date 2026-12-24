@@ -5,6 +5,7 @@ import { uploadReferenceDocument, startReading } from '@/lib/document-upload-cli
 import { MAX_BATCH_UPLOAD_FILES, batchUploadMessages, uploadInTurn } from '@/lib/document-batch-upload';
 import { kstDay } from '@/lib/kst-time';
 import { emptyListText } from '@/lib/ok-json';
+import { PII_CHECK_SKIPPED_NOTE } from '@/lib/pii-scan';
 import type { Document } from '@/lib/db';
 
 /**
@@ -189,6 +190,11 @@ export default function DocumentsPanel({ agentId, docSearchOn }: { agentId: stri
                   {doc.file_name} · 올린 날 {kstDay(doc.created_at)}
                 </p>
                 <span className={`mt-1 inline-block rounded px-2 py-0.5 text-[11px] font-medium ${TONE[status.tone]}`}>{status.text}</span>
+                {doc.pii_check === 'skipped' && (
+                  <span className={`ml-1 mt-1 inline-block rounded px-2 py-0.5 text-[11px] font-medium ${TONE.muted}`} title="글을 읽을 수 없는 파일(스캔 PDF 등)이라 개인정보가 들어 있는지 검사하지 못했습니다.">
+                    {PII_CHECK_SKIPPED_NOTE}
+                  </span>
+                )}
               </div>
               <div className="flex flex-shrink-0 gap-1.5">
                 {doc.noda_status === 'failed' && (

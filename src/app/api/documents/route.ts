@@ -62,7 +62,9 @@ export async function GET(request: NextRequest) {
         .from('documents')
         .select(
           'id, department_id, agent_id, uploaded_by, file_name, file_type, title, summary, visibility, created_at, updated_at, ' +
-            'noda_status, noda_reason, noda_filename, noda_read_started_at, noda_last_attempt_at, replaces_id, retired_at, effective_from, tags',
+            'noda_status, noda_reason, noda_filename, noda_read_started_at, noda_last_attempt_at, replaces_id, retired_at, effective_from, tags, ' +
+            // 개인정보 검사 결과(2026-12-24) — 'skipped'면 화면이 '개인정보 검사 못 함'을 보인다
+            'pii_check:metadata->>pii_check',
           w ? { count: 'exact' } : undefined
         )
         .or(visibleFilter);

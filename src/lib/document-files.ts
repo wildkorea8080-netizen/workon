@@ -8,7 +8,7 @@ import { startReadingFields } from '@/lib/document-reading';
 /** "다른 비서에도 연결"이 원본에서 읽는 칸. AssignSourceDocument와 함께 고친다. */
 export const ASSIGN_SOURCE_COLUMNS =
   'id, department_id, organization_id, visibility, uploaded_by, storage_path, ' +
-  'file_name, file_type, title, noda_status, tags';
+  'file_name, file_type, title, noda_status, tags, pii_check:metadata->>pii_check';
 
 export interface AssignSourceDocument {
   id: string;
@@ -24,6 +24,8 @@ export interface AssignSourceDocument {
   noda_status?: string | null;
   /** 태그(0060) — 붙일 때 함께 옮긴다(붙인 뒤에는 행마다 따로) */
   tags?: string[] | null;
+  /** 개인정보 검사 결과(2026-12-24, `metadata.pii_check`) — 같은 원본이라 붙인 행이 이어받는다 */
+  pii_check?: string | null;
 }
 
 /**
@@ -72,7 +74,7 @@ export function buildAssignedDocumentRow(
     title: src.title,
     tags: Array.isArray(src.tags) ? src.tags : [],
     summary: null,
-    metadata: {},
+    metadata: src.pii_check === 'passed' || src.pii_check === 'skipped' ? { pii_check: src.pii_check } : {},
     embedding: null,
     noda_filename: nodaFilename(id, src.file_name),
     ...startReadingFields(now),
