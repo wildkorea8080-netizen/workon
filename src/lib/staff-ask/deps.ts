@@ -5,7 +5,8 @@ import { organizationBudgetStatus } from '@/lib/usage-limit';
 import { filterUserInput } from '@/lib/filter';
 import { prepareLikeChat } from '@/lib/capabilities/doc-search';
 import { getAllowedModelIds, resolveModel } from '@/lib/model-policy';
-import { streamChat } from '@/lib/llm';
+import { complete, streamChat } from '@/lib/llm';
+import { cheapestModel } from '@/lib/follow-ups';
 import { buildUsageDetails, writeUsageLog } from '@/lib/assistant/persist';
 import { logSystem } from '@/lib/logger';
 import type { StaffAskDeps } from './service';
@@ -60,6 +61,11 @@ export function staffAskDeps(): StaffAskDeps {
       return resolveModel(requested, await getAllowedModelIds(orgId)).modelId;
     },
     stream: (req) => streamChat(req),
+    // 답 뒤 이어 물을 질문(2026-12-24) — 기관이 허용한 모델 중 가장 싼 것으로 작은 호출 한 번
+    complete,
+    async followUpModel(orgId) {
+      return cheapestModel(await getAllowedModelIds(orgId));
+    },
     async finishLog(id, patch) {
       const { error } = await supabaseAdmin.from('staff_ask_logs').update(patch).eq('id', id);
       if (error) await logSystem({ level: 'warning', category: 'database', message: '직원 바로 묻기 기록을 마무리하지 못했습니다', details: { code: error.code ?? 'error', result: patch.result } });

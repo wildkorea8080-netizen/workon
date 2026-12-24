@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import SourcePanel, { type SourceDocAccess } from '@/components/chat/SourcePanel';
+import { FollowUpChips } from '@/components/chat/FollowUpChips';
 import { citationNumber, linkCitations, sourceChipLabel, sourceNumber } from '@/components/chat/source-label';
 import { answerCopyMarkdown, citedNumbers } from '@/components/chat/conversation-copy';
 import { ANSWER_MARKDOWN_COMPONENTS, fixKoreanEmphasis } from '@/components/chat/answer-markdown';
@@ -67,6 +68,9 @@ export default function StaffAskChat() {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [draft, setDraft] = useState('');
+  // 답 뒤 이어 물을 질문(2026-12-24) — 마지막 답 하나에만, 이 탭에만
+  const [followUps, setFollowUps] = useState<{ at: number; questions: string[] } | null>(null);
+  const askSeq = useRef(0);
   const [busy, setBusy] = useState(false);
   /** 다시 받는 중 — 바꿀 마지막 질문은 가린다 */
   const [retrying, setRetrying] = useState(false);
@@ -162,6 +166,31 @@ export default function StaffAskChat() {
     let answer = '';
     let done: { chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null } | null = null;
     let error: string | null = null;
+    const seq = ++askSeq.current;
+    setFollowUps(null);
+    // 답을 화면·이력에 확정한다 — `done`이 오면 바로(뒤따르는 이어 물을 질문을 기다리지 않는다), 끝내 안 왔으면 읽기가 끝난 뒤. 한 번만
+    let finished = false;
+    let turnAt = 0;
+    const finalize = () => {
+      if (finished) return;
+      finished = true;
+      const turn: StaffTurn = done && !error
+        ? { question: q, answer, agentId, chunks: done.chunks, unverified: done.unverified, weekdayNote: done.weekdayNote, at: Date.now() }
+        : { question: q, answer: error ?? STAFF_ASK_MESSAGES.unavailable, agentId, chunks: [], unverified: [], weekdayNote: null, at: Date.now(), failed: true };
+      // 보낼 때의 대화(askedIn)에 더하되 목록은 지금 것으로 — 그 사이 그 대화를 지웠으면 새 대화로 남는다
+      const latest = listRef.current;
+      if (mode === 'retry' && askedIn && latest.some((c) => c.id === askedIn)) persist(replaceLastTurn(latest, askedIn, turn, Date.now()));
+      else {
+        const next = upsertTurn(latest, mode === 'retry' ? null : askedIn, turn, Date.now());
+        setCurrentId((cur) => (cur === askedIn ? next.id : cur));
+        persist(next.list);
+      }
+      setPending(null);
+      setRetrying(false);
+      setBusy(false);
+      setTimeout(() => bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+      turnAt = turn.at;
+    };
     try {
       const res = await fetch('/api/staff', { method: 'POST', headers: { 'Content-Type': 'application/json', [STAFF_KEY_HEADER]: key }, body: JSON.stringify({ agentId, question: q, previousQuestion }) });
       if (!res.ok || !res.body || !(res.headers.get('content-type') ?? '').includes('text/event-stream')) {
@@ -179,10 +208,15 @@ export default function StaffAskChat() {
           while ((cut = buf.indexOf('\n\n')) >= 0) {
             const line = buf.slice(0, cut).replace(/^data: /, '');
             buf = buf.slice(cut + 2);
-            let ev: { type?: string; text?: string; chunks?: StaffChunk[]; unverified?: string[]; weekdayNote?: string | null; message?: string };
+            let ev: { type?: string; text?: string; chunks?: StaffChunk[]; unverified?: string[]; weekdayNote?: string | null; message?: string; questions?: unknown };
             try { ev = JSON.parse(line); } catch { continue; }
             if (ev.type === 'delta' && ev.text) { answer += ev.text; setPending((p) => (p ? { ...p, answer } : p)); }
-            else if (ev.type === 'done') done = { chunks: ev.chunks ?? [], unverified: ev.unverified ?? [], weekdayNote: typeof ev.weekdayNote === 'string' ? ev.weekdayNote : null };
+            else if (ev.type === 'done') { done = { chunks: ev.chunks ?? [], unverified: ev.unverified ?? [], weekdayNote: typeof ev.weekdayNote === 'string' ? ev.weekdayNote : null }; finalize(); }
+            // 답 뒤 이어 물을 질문(2026-12-24) — 답이 확정된 뒤에 온다. 그 사이 새 질문을 보냈으면 버린다. 이 탭에만 든다(브라우저 저장에 넣지 않음)
+            else if (ev.type === 'followups') {
+              const questions = Array.isArray(ev.questions) ? ev.questions.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 3) : [];
+              if (finished && turnAt && questions.length > 0 && askSeq.current === seq) setFollowUps({ at: turnAt, questions });
+            }
             else if (ev.type === 'error') error = ev.message || STAFF_ASK_MESSAGES.unavailable;
           }
         }
@@ -191,21 +225,7 @@ export default function StaffAskChat() {
     } catch {
       error = STAFF_ASK_MESSAGES.unavailable;
     }
-    const turn: StaffTurn = done && !error
-      ? { question: q, answer, agentId, chunks: done.chunks, unverified: done.unverified, weekdayNote: done.weekdayNote, at: Date.now() }
-      : { question: q, answer: error ?? STAFF_ASK_MESSAGES.unavailable, agentId, chunks: [], unverified: [], weekdayNote: null, at: Date.now(), failed: true };
-    // 보낼 때의 대화(askedIn)에 더하되 목록은 지금 것으로 — 그 사이 그 대화를 지웠으면 새 대화로 남는다
-    const latest = listRef.current;
-    if (mode === 'retry' && askedIn && latest.some((c) => c.id === askedIn)) persist(replaceLastTurn(latest, askedIn, turn, Date.now()));
-    else {
-      const next = upsertTurn(latest, mode === 'retry' ? null : askedIn, turn, Date.now());
-      setCurrentId((cur) => (cur === askedIn ? next.id : cur));
-      persist(next.list);
-    }
-    setPending(null);
-    setRetrying(false);
-    setBusy(false);
-    setTimeout(() => bottom.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }), 50);
+    finalize();
   }
 
   function editLast() {
@@ -380,6 +400,9 @@ export default function StaffAskChat() {
                         {isLast && !busy && <button type="button" onClick={editLast} className="hover:text-ws-accent">질문 고쳐 묻기</button>}
                       </div>
                     </>
+                  )}
+                  {!t.failed && isLast && !busy && followUps && followUps.at === t.at && (
+                    <FollowUpChips questions={followUps.questions} onPick={(q) => setDraft(q)} />
                   )}
                   {t.failed && isLast && !busy && <button type="button" onClick={() => void ask(t.question, 'retry')} className="mt-2 text-[12px] text-slate-500 hover:text-ws-accent">↻ 다시 보내기</button>}
                 </div>

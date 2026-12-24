@@ -112,3 +112,83 @@ describe('질문 한 번', () => {
     expect(d.finishLog).toHaveBeenCalledWith('log-1', { result: 'unavailable' });
   });
 });
+
+// (2026-12-24, A2) 답 뒤 이어 물을 질문 — done을 낸 뒤 작은 호출 한 번, 근거로 답했을 때만
+describe('답 뒤 이어 물을 질문', () => {
+  const ask = (d: StaffAskDeps) => askStaff({ key: KEY, ip: null, agentId: A1, question: '연가는 며칠인가요?' }, d);
+  const followUsage = { model: 'claude-haiku-4-5', input_tokens: 300, output_tokens: 30 };
+  const withFollowUps = (over: Partial<StaffAskDeps> = {}) => deps({
+    followUpModel: async () => 'claude-haiku-4-5',
+    complete: vi.fn(async () => ({ text: '1. 병가는 며칠인가요?\n2. 연가 이월은 되나요?', usage: followUsage, stopReason: 'end_turn' })),
+    ...over,
+  });
+
+  it('done 뒤에 followups 사건이 온다 — 가장 싼 모델로, 질문과 답만 보낸다', async () => {
+    const d = withFollowUps();
+    const out = await ask(d);
+    if (!out.ok) throw new Error('rejected');
+    const events = await collect(out.events);
+    const types = events.map((e) => e.type);
+    expect(types.indexOf('followups')).toBe(types.indexOf('done') + 1);
+    expect(events[events.length - 1]).toEqual({ type: 'followups', questions: ['병가는 며칠인가요?', '연가 이월은 되나요?'] });
+    const req = (d.complete as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(req.model).toBe('claude-haiku-4-5');
+    expect(JSON.stringify(req.messages)).toContain('연가는 21일입니다');
+    expect(JSON.stringify(req.messages)).toContain('연가는 며칠인가요?');
+  });
+  it('제안에 쓴 토큰도 사용 기록에 남는다', async () => {
+    const d = withFollowUps();
+    const out = await ask(d);
+    if (!out.ok) throw new Error('rejected');
+    await collect(out.events);
+    expect(d.logUsage).toHaveBeenCalledTimes(2);
+    expect(d.logUsage).toHaveBeenLastCalledWith(DEPT, A1, followUsage);
+  });
+  it('근거를 찾지 못한 답에는 제안을 만들지 않는다', async () => {
+    const d = withFollowUps({ prepare: async () => ({ chunks: [], systemAddendum: '[문서 검색 결과 없음]' }) });
+    const out = await ask(d);
+    if (!out.ok) throw new Error('rejected');
+    expect((await collect(out.events)).map((e) => e.type)).not.toContain('followups');
+    expect(d.complete).not.toHaveBeenCalled();
+  });
+  it('읽힌 문서가 없다는 안내에도 만들지 않는다', async () => {
+    const d = withFollowUps({ prepare: async () => ({ chunks: [], searched: false }) });
+    const out = await ask(d);
+    if (!out.ok) throw new Error('rejected');
+    expect((await collect(out.events)).map((e) => e.type)).toEqual(['delta', 'done']);
+    expect(d.complete).not.toHaveBeenCalled();
+  });
+  it('제안을 만들다 실패해도 답은 그대로 끝난다 — 오류 사건이 없다', async () => {
+    const d = withFollowUps({ complete: vi.fn(async () => { throw new Error('overloaded'); }) });
+    const out = await ask(d);
+    if (!out.ok) throw new Error('rejected');
+    const types = (await collect(out.events)).map((e) => e.type);
+    expect(types).toContain('done');
+    expect(types).not.toContain('error');
+    expect(types).not.toContain('followups');
+    expect(d.finishLog).toHaveBeenCalledWith('log-1', expect.objectContaining({ result: 'answered' }));
+  });
+  it("모델이 '없음'이라 하면 사건을 내지 않지만 쓴 토큰은 기록한다", async () => {
+    const d = withFollowUps({ complete: vi.fn(async () => ({ text: '없음', usage: followUsage, stopReason: 'end_turn' })) });
+    const out = await ask(d);
+    if (!out.ok) throw new Error('rejected');
+    expect((await collect(out.events)).map((e) => e.type)).not.toContain('followups');
+    expect(d.logUsage).toHaveBeenCalledTimes(2);
+  });
+  it('의존이 없으면(예전 꼴) 제안 없이 예전과 같다', async () => {
+    const out = await ask(deps());
+    if (!out.ok) throw new Error('rejected');
+    expect((await collect(out.events)).map((e) => e.type)).toEqual(['delta', 'done']);
+  });
+  it('실제 의존이 제안 모델과 모델 호출을 잇고, 화면이 사건을 받아 마지막 답 아래에만 보인다', async () => {
+    const { readFileSync } = await import('fs');
+    const depsSrc = readFileSync('src/lib/staff-ask/deps.ts', 'utf8');
+    expect(depsSrc).toMatch(/followUpModel[\s\S]*cheapestModel\(await getAllowedModelIds\(orgId\)\)/);
+    expect(depsSrc).toMatch(/complete[,:]/);
+    const screen = readFileSync('src/components/staff-ask/StaffAskChat.tsx', 'utf8');
+    expect(screen).toContain("ev.type === 'followups'");
+    expect(screen).toContain('FollowUpChips');
+    // 브라우저 저장(대화 이력)에 넣지 않는다 — 턴에 싣지 않고 따로 든다
+    expect(screen).not.toMatch(/followUps:\s*done/);
+  });
+});

@@ -4,7 +4,8 @@
 // → 문서 찾기(prepareLikeChat) → 모델 한 번(answer-stream) → 숫자 확인·요일 맞대기 → 사용 기록(staff_ask)·기록 마무리(글 없음).
 // **확인 못 하면 닫힘** — 읽기 실패는 던진다(라우트가 503). 시민 상담 창(public-ask)과 같은 결.
 import { createHash } from 'crypto';
-import type { LlmRequest, LlmStreamEvent, LlmUsage } from '@/lib/llm/types';
+import type { LlmCompletion, LlmRequest, LlmStreamEvent, LlmUsage } from '@/lib/llm/types';
+import { suggestFollowUps } from '@/lib/follow-ups';
 import type { RetrievedChunk } from '@/lib/db';
 import { buildSystemPrompt } from '@/lib/assistant/prompt';
 import { todayAddendum } from '@/lib/today-prompt';
@@ -44,6 +45,9 @@ export interface StaffAskDeps {
   finishLog(id: string, patch: StaffLogPatch): Promise<void>;
   logUsage(departmentId: string, agentId: string, usage: LlmUsage): Promise<void>;
   now(): number;
+  /** (2026-12-24) 답 뒤 이어 물을 질문 — 둘 다 있을 때만 만든다. 모델은 기관이 허용한 것 중 가장 싼 것 */
+  complete?(req: LlmRequest): Promise<LlmCompletion>;
+  followUpModel?(orgId: string): Promise<string>;
 }
 
 export type StaffRejection = { ok: false; status: number; code: string; message: string };
@@ -55,6 +59,8 @@ export type StaffChunk = Pick<RetrievedChunk, 'documentId' | 'documentTitle' | '
 export type StaffAskEvent =
   | { type: 'delta'; text: string }
   | { type: 'done'; found: boolean; chunks: StaffChunk[]; unverified: string[]; weekdayNote: string | null }
+  /** 답 뒤 이어 물을 질문(2026-12-24) — `done` 뒤에 따로 온다(근거 칩이 이것을 기다리지 않게). 없으면 오지 않는다 */
+  | { type: 'followups'; questions: string[] }
   | { type: 'error'; message: string };
 
 export type StaffConfig = { orgName: string; logoUrl: string | null; themeColor: string | null; agents: { id: string; name: string; description: string | null }[] };
@@ -191,4 +197,16 @@ async function* answer(
   if (usage) await deps.logUsage(agent.department_id, agent.id, usage);
   await finish({ result: found ? 'answered' : 'no_source', input_tokens: usage?.input_tokens ?? 0, output_tokens: usage?.output_tokens ?? 0 });
   yield { type: 'done', found, chunks: prepared.chunks.map(toStaffChunk), unverified, weekdayNote };
+
+  // 답 뒤 이어 물을 질문(2026-12-24) — 답은 이미 끝났다. 근거로 답했을 때만 작은 호출 한 번, 실패는 삼킨다(답의 실패로 보이지 않게)
+  if (!found || !deps.complete || !deps.followUpModel) return;
+  try {
+    const followModel = await deps.followUpModel(org.id);
+    const follow = await suggestFollowUps({ question, answer: text, model: followModel }, deps.complete);
+    // 읽을 질문이 없어도 쓴 토큰은 기록한다(기관 예산·월 토큰)
+    if (follow.usage) await deps.logUsage(agent.department_id, agent.id, follow.usage);
+    if (follow.questions.length > 0) yield { type: 'followups', questions: follow.questions };
+  } catch {
+    // 제안은 덤이다 — 못 만들면 내지 않는다
+  }
 }
