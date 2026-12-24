@@ -149,7 +149,7 @@ export async function POST(request: NextRequest) {
     }
 
     // ── 개인정보 검사(2026-12-24): 행을 만들기 전에 원본을 글로 읽어 본다. 걸리면 원본을 지우고 문서 읽기 서비스로 보내지 않는다 ──
-    const pii = await checkOriginalForPii(storagePath, fileName);
+    const pii = await checkOriginalForPii(storagePath, fileName, undefined, size);
     if (pii.verdict === 'blocked') {
       await logPiiBlock({ departmentId: actor.departmentId, userId: actor.userId, where: 'document', fileName, findings: pii.findings });
       await discardObject(storagePath);

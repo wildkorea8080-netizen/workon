@@ -39,8 +39,15 @@ export function piiVerdictOf(read: OriginalRead, what = '올리지 않았습니�
 
 type ReadOriginal = (storagePath: string, fileName: string) => Promise<OriginalRead>;
 
-/** 저장소 원본을 글로 읽어 판정한다 — 던지지 않는다(예외는 unavailable) */
-export async function checkOriginalForPii(storagePath: string, fileName: string, read?: ReadOriginal): Promise<PiiVerdict> {
+/**
+ * 이보다 큰 원본은 읽지 않고 skipped — 첨부 읽개는 10MB(첨부 상한)까지만 써 봤다. 메모리 초과·시간 초과는 잡을 수 없어,
+ * 읽다 죽으면 그 파일은 영영 올릴 수 없게 된다(검사 전에는 NODA가 받던 파일)
+ */
+export const PII_CHECK_MAX_BYTES = 10 * 1024 * 1024;
+
+/** 저장소 원본을 글로 읽어 판정한다 — 던지지 않는다(예외는 unavailable). `sizeBytes`가 상한을 넘으면 읽지 않는다 */
+export async function checkOriginalForPii(storagePath: string, fileName: string, read?: ReadOriginal, sizeBytes?: number): Promise<PiiVerdict> {
+  if (typeof sizeBytes === 'number' && sizeBytes > PII_CHECK_MAX_BYTES) return { verdict: 'skipped' };
   try {
     const reader = read ?? (await import('@/lib/source-original')).readOriginalText;
     return piiVerdictOf(await reader(storagePath, fileName));

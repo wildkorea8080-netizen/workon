@@ -113,3 +113,32 @@ describe('실제 업무 파일은 걸리지 않는다', () => {
     expect(scanPii(extract.text)).toEqual([]);
   });
 });
+
+// 전체 검토(2026-12-24)에서 찾은 것 — 코드·일련번호가 줄줄이 든 업무 파일이 막히지 않게, 전각 숫자로 피하지 못하게
+describe('검토에서 찾은 것', () => {
+  it('0으로 시작하는 예산 코드·붙여 쓴 옛 번호 꼴은 휴대전화가 아니다', () => {
+    expect(kinds('0110101001 0110102001 0160103001')).toEqual([]);
+    expect(kinds('01100000001 01100000002 01600000003')).toEqual([]);
+    // 사이 글자가 서로 다르면 번호가 아니다
+    expect(kinds('010-1111 2222, 010-3333 4444, 010-5555 6666')).toEqual([]);
+    // 줄표로 쓴 옛 번호·붙여 쓴 010은 그대로 센다
+    expect(kinds('011-222-3333 016-444-5555 01012345678')).toEqual(['mobile_phone:3']);
+  });
+  it('16자리 일련번호가 줄줄이 있으면(우연히 맞는 것이 절반 아래) 카드번호가 아니다', () => {
+    const serials = Array.from({ length: 20 }, (_, i) => String(5000000000001000 + i));
+    expect(serials.some((s) => kinds(s).length > 0)).toBe(true);
+    expect(kinds(serials.join('\n'))).toEqual([]);
+    // 줄표로 쓴 카드번호는 일련번호 사이에 있어도 잡는다
+    expect(kinds(`${serials.join('\n')}\n4111-1111-1111-1111`)).toEqual(['card_number:1']);
+  });
+  it('날짜꼴 13자리가 여럿이면 둘 이상·절반 이상이 검증 숫자에 맞아야 주민등록번호', () => {
+    expect(kinds('9001011234568 2601151000002')).toEqual([]);            // 하나만 맞음
+    expect(kinds('9001011234568 8505052345674')).toEqual(['resident_number:2']);
+    expect(kinds('9001011234568 8505052345674 2601151000002')).toEqual(['resident_number:2']); // 셋 중 둘이 맞음
+  });
+  it('전각 숫자·전각 줄표로 써도 잡는다', () => {
+    expect(kinds('９００１０１-１２３４５６７')).toEqual(['resident_number:1']);
+    expect(kinds('900101－1234567')).toEqual(['resident_number:1']);
+    expect(kinds('４１１１ １１１１ １１１１ １１１１')).toEqual(['card_number:1']);
+  });
+});

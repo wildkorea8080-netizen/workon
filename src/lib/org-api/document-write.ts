@@ -184,7 +184,7 @@ export async function createOrgApiDocument(ctx: OrgApiContext, raw: unknown, now
   }
 
   // ── 개인정보 검사(2026-12-24): 화면 올리기와 같은 규칙 — 걸리면 원본을 지우고 등록하지 않는다 ──
-  const pii = await checkOriginalForPii(input.path, input.fileName);
+  const pii = await checkOriginalForPii(input.path, input.fileName, undefined, size);
   if (pii.verdict === 'blocked') {
     await logPiiBlock({
       departmentId: ctx.creatorDepartmentId, userId: ctx.creatorId, where: 'org_api', fileName: input.fileName, findings: pii.findings,

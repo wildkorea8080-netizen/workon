@@ -109,3 +109,18 @@ describe('두 곳에 걸려 있다(소스)', () => {
   });
   it('문구', () => expect(PII_CHECK_UNAVAILABLE_MESSAGE).toBe('개인정보 검사를 지금 하지 못했습니다. 잠시 뒤 다시 올려 주세요.'));
 });
+
+// 전체 검토(2026-12-24) — 10MB 넘는 원본은 읽지 않는다(첨부 읽개는 10MB까지만 써 봤고, 메모리 초과는 잡을 수 없어 그 파일을 영영 못 올리게 된다)
+describe('큰 원본', () => {
+  it('10MB를 넘으면 읽지 않고 skipped', async () => {
+    let called = 0;
+    const read = async () => { called++; return { ok: true as const, text: '900101-1234567', truncated: false }; };
+    expect(await checkOriginalForPii('p', 'a.pdf', read, 10 * 1024 * 1024 + 1)).toEqual({ verdict: 'skipped' });
+    expect(called).toBe(0);
+    expect((await checkOriginalForPii('p', 'a.pdf', read, 10 * 1024 * 1024)).verdict).toBe('blocked');
+  });
+  it('두 곳이 크기를 넘긴다', () => {
+    expect(readFileSync('src/app/api/documents/confirm/route.ts', 'utf8')).toMatch(/checkOriginalForPii\(storagePath, fileName, undefined, size\)/);
+    expect(readFileSync('src/lib/org-api/document-write.ts', 'utf8')).toMatch(/checkOriginalForPii\(input\.path, input\.fileName, undefined, size\)/);
+  });
+});
