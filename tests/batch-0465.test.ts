@@ -21,6 +21,15 @@ describe('scanPii — 걸려야 하는 것', () => {
     expect(kinds('9001011234568')).toEqual(['resident_number:1']);
     expect(kinds('9001011234567')).toEqual([]);
   });
+  it('붙여 쓴 번호 목록 — 모두 검증 숫자가 맞으면 건수대로', () => {
+    // 내국인 식으로 검증 숫자를 맞춘 시험용 번호 셋
+    expect(kinds('9001011234568\n8505052345674\n7712121456781')).toEqual(['resident_number:3']);
+  });
+  it('날짜로 시작하는 13자리 일련번호가 줄줄이 있으면(우연히 맞는 것이 절반 아래) 걸리지 않는다', () => {
+    const serials = Array.from({ length: 10 }, (_, i) => `26011510000${String(i + 1).padStart(2, '0')}`);
+    expect(serials.some((s) => kinds(s).length > 0)).toBe(true); // 하나씩 보면 우연히 맞는 것이 있다
+    expect(kinds(serials.join('\n'))).toEqual([]);
+  });
   it('보이지 않는 글자를 끼워도', () => {
     expect(kinds('900101\u200B-1234567')).toEqual(['resident_number:1']);
   });
@@ -73,5 +82,34 @@ describe('문구·크기·잎 파일', () => {
   });
   it('아무것도 가져오지 않는다', () => {
     expect(readFileSync('src/lib/pii-scan.ts', 'utf8')).not.toMatch(/^\s*import\s/m);
+  });
+});
+
+// 실제 파일 — 첨부 읽개가 읽은 글에서 업무 파일이 잘못 막히지 않는지
+describe('실제 업무 파일은 걸리지 않는다', () => {
+  it('표준 양식 한글 파일 전부', async () => {
+    const { readdirSync } = await import('fs');
+    const { readAttachment } = await import('@/lib/attachments/reader');
+    const files = readdirSync('assets/templates').filter((n) => n.endsWith('.hwpx'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const name of files) {
+      const extract = await readAttachment(readFileSync(`assets/templates/${name}`), name);
+      expect(scanPii(extract.text), name).toEqual([]);
+    }
+  });
+  it('예산표 엑셀 — 날짜 열 옆 금액 열, 13자리 관리번호, 16자리 사업 코드, 담당자 연락처 둘', async () => {
+    const ExcelJS = (await import('exceljs')).default;
+    const { readAttachment } = await import('@/lib/attachments/reader');
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('예산');
+    ws.addRow(['접수일', '금액', '관리번호', '사업 코드', '담당', '연락처']);
+    ws.addRow(['900101', 1234567, '2601151000001', '2026000000000001', '김주무관', '010-1111-2222']);
+    ws.addRow(['260115', 2345678, '2601151000002', '2026000000000002', '이주무관', '010-3333-4444']);
+    for (let i = 3; i <= 10; i++) ws.addRow(['260115', 1000000 + i, `26011510000${String(i).padStart(2, '0')}`, `20260000000000${String(i).padStart(2, '0')}`, '', '']);
+    ws.addRow(['합계', 3580245, '', '', '', '02-123-4567']);
+    const bytes = Buffer.from(await wb.xlsx.writeBuffer());
+    const extract = await readAttachment(bytes, '2026 예산.xlsx');
+    expect(extract.text).toContain('1234567');
+    expect(scanPii(extract.text)).toEqual([]);
   });
 });

@@ -111,9 +111,11 @@ describe('새 문서 행 (업로드와 같은 공개 규칙)', () => {
       expect(ASSIGN_SOURCE_COLUMNS).toContain(col);
     }
     // 읽은 내용은 가져오지 않는다 — 읽기는 비서(보관함)마다 NODA가 새로 한다
-    for (const col of ['metadata', 'embedding', 'summary']) {
+    for (const col of ['embedding', 'summary']) {
       expect(ASSIGN_SOURCE_COLUMNS).not.toContain(col);
     }
+    // metadata는 통째로 고르지 않는다 — 개인정보 검사 표시 한 칸만 풀어 읽는다(2026-12-24, 같은 원본이라 붙인 행이 이어받는다)
+    expect(ASSIGN_SOURCE_COLUMNS.split(',').map((c) => c.trim()).filter((c) => c.includes('metadata'))).toEqual(['pii_check:metadata->>pii_check']);
   });
 });
 

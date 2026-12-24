@@ -4,8 +4,8 @@
  * 질문 필터(`filter.ts`)를 쓰지 않는 까닭: 그 규칙은 긴 숫자·날짜·주소까지 막아 예산표·규정 파일이 올라가지 않는다.
  * 여기서는 값을 한 번 더 보는 규칙만 쓴다 —
  *  - 주민·외국인등록번호: 앞 여섯 자리가 날짜이고 뒤 첫 자리가 1~8. 사이 글자는 줄표(앞뒤 공백 한 칸까지)나 공백 한 칸만
- *    (탭·줄바꿈·`|`는 표의 칸 경계 — 날짜 열 `900101` 옆 금액 열 `1234567`이 걸리지 않게). 붙여 쓴 13자리는 검증 숫자가 맞을 때만
- *    (접수번호·관리번호 같은 일련번호가 걸리지 않게)
+ *    (탭·줄바꿈·`|`는 표의 칸 경계 — 날짜 열 `900101` 옆 금액 열 `1234567`이 걸리지 않게). 붙여 쓴 13자리는 검증 숫자가 맞고,
+ *    파일의 날짜꼴 13자리 가운데 절반 이상이 맞을 때만(접수번호·관리번호 같은 일련번호가 줄줄이 든 표가 걸리지 않게)
  *  - 카드번호: 16자리·발급사 첫 자리(3·4·5·6·9)·검증식(Luhn)
  *  - 휴대전화: 서로 다른 번호가 3개 이상일 때만(규정 문서의 담당자 연락처 한두 개는 막지 않는다)
  *
@@ -87,7 +87,13 @@ export function scanPii(text: string): PiiFinding[] {
 
   const residents = new Set<string>();
   distinct(visible, RESIDENT_SEPARATED, () => true, residents);
-  distinct(visible, RESIDENT_JOINED, residentChecksumOk, residents);
+  // 붙여 쓴 13자리 — 날짜로 시작하는 접수번호·관리번호도 다섯에 하나쯤은 우연히 검증 숫자가 맞는다(식이 둘이라).
+  // 진짜 주민등록번호 목록은 모두 맞으므로, 날짜꼴 13자리 가운데 **절반 이상이 맞을 때만** 주민등록번호로 본다
+  // (일련번호가 줄줄이 든 예산표는 맞는 비율이 낮아 걸리지 않는다. 하나뿐이면 가를 수 없어 막는 쪽으로 둔다)
+  const joined = new Set<string>();
+  distinct(visible, RESIDENT_JOINED, () => true, joined);
+  const joinedValid = Array.from(joined).filter(residentChecksumOk);
+  if (joinedValid.length > 0 && joinedValid.length * 2 >= joined.size) for (const d of joinedValid) residents.add(d);
 
   const cards = new Set<string>();
   distinct(visible, CARD, (d) => d.length === 16 && '34569'.includes(d[0]) && luhnOk(d), cards);
