@@ -102,7 +102,7 @@ describe('직원 바로 묻기 — 읽힌 규정 파일 없음', () => {
     for await (const e of r.events) events.push(e);
     expect(events).toEqual([
       { type: 'delta', text: STAFF_ASK_MESSAGES.noDocuments },
-      { type: 'done', found: false, chunks: [], unverified: [], weekdayNote: null },
+      { type: 'done', found: false, chunks: [], unverified: [], weekdayNote: null, handoffId: 'log-1' }, // handoffId(0145) — 문서가 없어 못 답한 질문도 담당자에게 남길 수 있다
     ]);
     expect(stream).not.toHaveBeenCalled();
     expect(logUsage).not.toHaveBeenCalled();
