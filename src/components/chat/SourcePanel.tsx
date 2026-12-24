@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import SourceTextViewer from './SourceTextViewer';
+import SourceDock from './SourceDock';
+import { useWideScreen } from '@/lib/use-wide-screen';
 import type { RetrievedChunk } from '@/lib/db';
 import { sourcePlaceLabel, sourceTitleLabel, sourceNumber, sourceOriginalHref, sourceTextHref } from './source-label';
 
@@ -13,6 +15,8 @@ export type SourceDocAccess = {
   canOpenOriginal(source: RetrievedChunk): boolean;
   openOriginal(source: RetrievedChunk): void;
   textRequest(source: RetrievedChunk): { href: string; init?: RequestInit } | null;
+  /** 붙는 창의 '원본(PDF)' 탭이 창 안에 띄울 주소(2026-12-24) — 없으면 그 탭은 새 탭 열기를 안내한다. 못 받으면 null */
+  originalUrl?(source: RetrievedChunk): Promise<string | null>;
 };
 
 interface SourcePanelProps {
@@ -50,6 +54,10 @@ export default function SourcePanel({ source, onClose, docAccess }: SourcePanelP
   // 다른 근거를 열거나 창을 닫으면 원문 보기도 닫는다
   useEffect(() => { setViewing(false); }, [source]);
   const hasPage = typeof source?.page === 'number' && source.page > 0;
+
+  // 넓은 화면은 화면을 덮지 않고 오른쪽 절반에 붙는 창(2026-12-24) — 문서 글을 바로 불러와 근거 자리를 칠한다
+  const wide = useWideScreen();
+  if (wide) return <SourceDock source={source} onClose={onClose} docAccess={docAccess} />;
 
   return (
     <>

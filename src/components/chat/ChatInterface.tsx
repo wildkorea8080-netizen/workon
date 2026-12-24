@@ -15,6 +15,7 @@ import MessageBubble from './MessageBubble';
 import { isNearBottom, jumpLabel } from './scroll-follow';
 import { fetchConversation, loadStep, prevAfterDiscard } from '@/lib/conversation-load';
 import SourcePanel from './SourcePanel';
+import { SOURCE_DOCK_PAD_CLASS } from './source-dock';
 import { PendingFileChips, ConversationAttachments } from './AttachmentChips';
 import DocTagFilter from './DocTagFilter';
 import { isBasisDate } from '@/lib/chat-basis-date';
@@ -1052,7 +1053,7 @@ export default function ChatInterface({
   const connectorNames = connectorIdsOf(selectedAgent.capabilities).map(connectorShortLabel);
 
   return (
-    <div className="relative flex flex-col h-full" {...dropHandlers}>
+    <div className={`relative flex flex-col h-full ${openSource ? SOURCE_DOCK_PAD_CLASS : ''}`} {...dropHandlers}>
       {dragActive && (
         <div aria-hidden className="pointer-events-none absolute inset-2 z-40 flex items-center justify-center rounded-2xl border-2 border-dashed border-ws-accent bg-white/80 text-sm font-semibold text-ws-accent-text">
           {canAttachAnything ? '여기에 놓으면 첨부합니다' : '이 비서는 파일·사진을 받지 않습니다'}

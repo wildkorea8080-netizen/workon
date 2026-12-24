@@ -7,6 +7,7 @@ import remarkGfm from 'remark-gfm';
 import SourcePanel, { type SourceDocAccess } from '@/components/chat/SourcePanel';
 import { FollowUpChips } from '@/components/chat/FollowUpChips';
 import { fillFollowUp } from '@/lib/follow-up-spec';
+import { SOURCE_DOCK_PAD_CLASS } from '@/components/chat/source-dock';
 import { citationNumber, linkCitations, sourceChipLabel, sourceNumber } from '@/components/chat/source-label';
 import { answerCopyMarkdown, citedNumbers } from '@/components/chat/conversation-copy';
 import { ANSWER_MARKDOWN_COMPONENTS, fixKoreanEmphasis } from '@/components/chat/answer-markdown';
@@ -131,12 +132,20 @@ export default function StaffAskChat() {
       const s = p.toString();
       return s ? `?${s}` : '';
     };
+    const originalHref = (c: RetrievedChunk) => `/api/staff/documents/${c.documentId.toLowerCase()}/original${query(c, true)}`;
     return {
       canOpenOriginal: (c) => UUID.test(c.documentId),
+      // 붙는 창의 '원본(PDF)' 탭이 창 안에 띄울 서명 주소 — 못 받으면 null(그 탭이 새 탭 열기를 안내한다)
+      originalUrl: (c) => fetch(originalHref(c), { headers: { [STAFF_KEY_HEADER]: key } })
+        .then(async (res) => {
+          const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { url?: string } } | null;
+          return res.ok && body?.ok && typeof body.data?.url === 'string' ? body.data.url : null;
+        })
+        .catch(() => null),
       openOriginal: (c) => {
         // 누르는 순간 빈 창을 먼저 열어 팝업 막기를 피하고, 주소를 받은 뒤 넣는다
         const win = window.open('about:blank', '_blank');
-        void fetch(`/api/staff/documents/${c.documentId.toLowerCase()}/original${query(c, true)}`, { headers: { [STAFF_KEY_HEADER]: key } })
+        void fetch(originalHref(c), { headers: { [STAFF_KEY_HEADER]: key } })
           .then(async (res) => {
             const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { url?: string }; error?: { message?: string } } | null;
             if (res.ok && body?.ok && body.data?.url) {
@@ -292,7 +301,7 @@ export default function StaffAskChat() {
         {list.length > 0 && <button type="button" onClick={removeAll} className="m-3 text-xs text-slate-500 underline">이 PC의 대화 모두 지우기</button>}
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col">
+      <main className={`flex min-w-0 flex-1 flex-col ${source ? SOURCE_DOCK_PAD_CLASS : ''}`}>
         <header className="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-3">
           <button type="button" onClick={() => setShowList(true)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 md:hidden">지난 대화</button>
           {config.logoUrl ? (
