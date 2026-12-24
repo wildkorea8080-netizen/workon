@@ -9,6 +9,7 @@ import { checkTokenLimit, limitMessage } from '@/lib/usage-limit';
 import { buildUsageDetails, writeUsageLog } from '@/lib/assistant/persist';
 import { suggestForMessage, type FollowUpMessageDeps } from '@/lib/follow-up-message';
 import { FOLLOW_UP_FAILED_MESSAGE } from '@/lib/follow-up-spec';
+import { questionText } from '@/lib/assistant/answer-revise-spec';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -43,7 +44,8 @@ function followUpDeps(): FollowUpMessageDeps {
         .maybeSingle();
       if (error) throw new Error(`messages: ${error.message}`);
       const content = (data as { content?: unknown } | null)?.content;
-      return typeof content === 'string' ? content : null;
+      // 첨부 표시 줄(`[첨부 파일: …]`)은 떼고 — 근거로 고쳐 쓰기와 같은 다듬기. 첨부만 보낸 질문은 빈 글(→ 400)
+      return typeof content === 'string' ? questionText(content) : null;
     },
     async checkLimit(departmentId, userId) {
       const status = await checkTokenLimit(departmentId, userId);

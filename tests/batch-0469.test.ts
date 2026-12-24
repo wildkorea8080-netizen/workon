@@ -81,3 +81,36 @@ describe('suggestFollowUps', () => {
     expect(out.usage).toBeNull();
   });
 });
+
+// 전체 검토(2026-12-24)에서 찾은 것
+describe('검토에서 찾은 것 — 질문이 아닌 줄을 칩으로 내지 않는다', () => {
+  it('머리말·맺음말·제목·구분선은 버리고 질문만 남긴다', () => {
+    expect(parseFollowUps('다음과 같은 질문을 제안합니다:\n1. 숙박비 상한은 얼마인가요?\n2. 식비는 얼마인가요?\n3. 증빙은 무엇인가요?')).toEqual([
+      '숙박비 상한은 얼마인가요?', '식비는 얼마인가요?', '증빙은 무엇인가요?',
+    ]);
+    expect(parseFollowUps('제안할 질문이 없습니다.')).toEqual([]);
+    expect(parseFollowUps('### 이어서 물을 질문\n---\n여비는 언제 정산하나요?')).toEqual(['여비는 언제 정산하나요?']);
+    expect(parseFollowUps('https://evil.example/login 에서 로그인하세요')).toEqual([]);
+  });
+  it('여러 꼴의 번호 머리를 뗀다', () => {
+    expect(parseFollowUps('Q1: 숙박비는 얼마인가요?\n질문 2: 식비는 얼마인가요?\n(3) 증빙은 무엇인가요?')).toEqual(['숙박비는 얼마인가요?', '식비는 얼마인가요?', '증빙은 무엇인가요?']);
+    expect(parseFollowUps('가. 교통비는 실비인가요?\n## 2. 일비는 얼마인가요？')).toEqual(['교통비는 실비인가요?', '일비는 얼마인가요？']);
+  });
+  it('숫자로 시작하는 질문의 숫자를 떼지 않는다', () => {
+    expect(parseFollowUps('12.5% 인상은 언제부터인가요?')).toEqual(['12.5% 인상은 언제부터인가요?']);
+    expect(parseFollowUps('3일 이상 출장이면 어떻게 되나요?')).toEqual(['3일 이상 출장이면 어떻게 되나요?']);
+  });
+});
+
+describe('검토에서 찾은 것 — 모델이 답하지 않으면 기다리지 않는다', () => {
+  it('정한 시간 안에 답이 없으면 던진다', async () => {
+    const never = () => new Promise<never>(() => {});
+    const started = Date.now();
+    await expect(suggestFollowUps({ question: '일비는?', answer: '25,000원입니다', model: 'm' }, never, 30)).rejects.toThrow(/timeout/);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+  it('기본 시간 제한은 15초', async () => {
+    const { FOLLOW_UP_TIMEOUT_MS } = await import('@/lib/follow-ups');
+    expect(FOLLOW_UP_TIMEOUT_MS).toBe(15_000);
+  });
+});

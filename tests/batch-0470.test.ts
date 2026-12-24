@@ -96,10 +96,30 @@ describe('라우트·화면·이름표', () => {
     expect(readFileSync('src/lib/follow-up-spec.ts', 'utf8')).toContain("FOLLOW_UP_BUTTON_LABEL = '이어 물을 질문 보기'");
     expect(readFileSync('src/lib/follow-up-spec.ts', 'utf8')).not.toMatch(/^\s*import\s/m);
     expect(screen).toMatch(/followUpFlight\.running !== null/);
-    expect(screen).toMatch(/onPick=\{\(q\) => \{ setInputMessage\(q\)/);
+    expect(screen).toMatch(/onPick=\{\(q\) => \{ setInputMessage\(/);
     expect(screen).toContain('/follow-ups');
     expect(screen).toContain('FollowUpChips');
     expect(screen).toContain('FOLLOW_UP_EMPTY_MESSAGE');
     expect(FOLLOW_UP_EMPTY_MESSAGE).toBe('이어 물을 질문을 만들지 못했습니다.');
+  });
+});
+
+// 전체 검토(2026-12-24)에서 찾은 것
+describe('검토에서 찾은 것', () => {
+  const screen = readFileSync('src/components/chat/ChatInterface.tsx', 'utf8');
+  it('실패하거나 빈 목록이면 단추가 남아 다시 누를 수 있다 — 질문이 있을 때만 숨긴다', () => {
+    expect(screen).toMatch(/!\(followUps\?\.messageId === msg\.savedId && followUps\.questions\.length > 0\)/);
+  });
+  it('적어 둔 글을 덮지 않는다 — 두 화면 모두 fillFollowUp으로', async () => {
+    const { fillFollowUp } = await import('@/lib/follow-up-spec');
+    expect(fillFollowUp('', '숙박비는요?')).toBe('숙박비는요?');
+    expect(fillFollowUp('   ', '숙박비는요?')).toBe('숙박비는요?');
+    expect(fillFollowUp('쓰던 글', '숙박비는요?')).toBe('쓰던 글\n숙박비는요?');
+    expect(screen).toContain('fillFollowUp(');
+    expect(readFileSync('src/components/staff-ask/StaffAskChat.tsx', 'utf8')).toContain('fillFollowUp(');
+  });
+  it('질문 글에서 첨부 표시 줄을 떼고 보낸다 — 첨부만 보낸 질문은 400', () => {
+    const route = readFileSync('src/app/api/messages/[id]/follow-ups/route.ts', 'utf8');
+    expect(route).toContain('questionText(');
   });
 });

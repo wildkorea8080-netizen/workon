@@ -49,7 +49,7 @@ import { questionText, readRevision, revisionEligibility, type RevisionView } fr
 import { canRegenerate, REDO_FAILED } from './redo-turn';
 import { localMessageId } from './local-message-id';
 import { ANSWER_REWRITES, ANSWER_REWRITE_HINT } from '@/lib/answer-rewrite';
-import { FOLLOW_UP_BUTTON_HINT, FOLLOW_UP_BUTTON_LABEL, FOLLOW_UP_EMPTY_MESSAGE, FOLLOW_UP_FAILED_MESSAGE } from '@/lib/follow-up-spec';
+import { FOLLOW_UP_BUTTON_HINT, FOLLOW_UP_BUTTON_LABEL, FOLLOW_UP_EMPTY_MESSAGE, FOLLOW_UP_FAILED_MESSAGE, fillFollowUp } from '@/lib/follow-up-spec';
 import { FollowUpChips } from '@/components/chat/FollowUpChips';
 import { useInFlight } from '@/lib/use-in-flight';
 import { STOP_FAILED, STOPPED_EMPTY_TEXT } from '@/lib/assistant/stop-spec';
@@ -1235,7 +1235,7 @@ export default function ChatInterface({
                     ))}
                   </span>
                 )}
-                {msg.content && !msg.error && followUps?.messageId !== msg.savedId && (
+                {msg.content && !msg.error && !(followUps?.messageId === msg.savedId && followUps.questions.length > 0) && (
                   <button type="button" disabled={isLoading || redoBusy || agentBlocked || followUpFlight.running !== null} title={FOLLOW_UP_BUTTON_HINT} onClick={() => void loadFollowUps(msg.savedId as string)} className="whitespace-nowrap text-slate-500 hover:text-ws-accent-text disabled:opacity-40">
                     {followUpFlight.running !== null ? '질문을 만드는 중…' : FOLLOW_UP_BUTTON_LABEL}
                   </button>
@@ -1247,7 +1247,7 @@ export default function ChatInterface({
             {/* 이어 물을 질문(2026-12-24) — 누르면 입력창에만 넣는다(보내지 않음). 마지막 답에만 */}
             {index === messages.length - 1 && msg.role === 'assistant' && msg.savedId && followUps?.messageId === msg.savedId && (
               <div className="ml-10">
-                <FollowUpChips questions={followUps.questions} disabled={isLoading} onPick={(q) => { setInputMessage(q); textareaRef.current?.focus(); }} />
+                <FollowUpChips questions={followUps.questions} disabled={isLoading} onPick={(q) => { setInputMessage((cur) => fillFollowUp(cur, q)); textareaRef.current?.focus(); }} />
                 {followUps.note && <p role="status" className="mt-1 text-xs text-slate-500">{followUps.note}</p>}
               </div>
             )}

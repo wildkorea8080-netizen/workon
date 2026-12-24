@@ -6,6 +6,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import SourcePanel, { type SourceDocAccess } from '@/components/chat/SourcePanel';
 import { FollowUpChips } from '@/components/chat/FollowUpChips';
+import { fillFollowUp } from '@/lib/follow-up-spec';
 import { citationNumber, linkCitations, sourceChipLabel, sourceNumber } from '@/components/chat/source-label';
 import { answerCopyMarkdown, citedNumbers } from '@/components/chat/conversation-copy';
 import { ANSWER_MARKDOWN_COMPONENTS, fixKoreanEmphasis } from '@/components/chat/answer-markdown';
@@ -402,7 +403,7 @@ export default function StaffAskChat() {
                     </>
                   )}
                   {!t.failed && isLast && !busy && followUps && followUps.at === t.at && (
-                    <FollowUpChips questions={followUps.questions} onPick={(q) => setDraft(q)} />
+                    <FollowUpChips questions={followUps.questions} onPick={(q) => setDraft((cur) => fillFollowUp(cur, q))} />
                   )}
                   {t.failed && isLast && !busy && <button type="button" onClick={() => void ask(t.question, 'retry')} className="mt-2 text-[12px] text-slate-500 hover:text-ws-accent">↻ 다시 보내기</button>}
                 </div>
