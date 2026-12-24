@@ -156,6 +156,10 @@ vi.mock('@/lib/supabaseAdmin', () => ({
 const logged: unknown[] = [];
 vi.mock('@/lib/logger', () => ({ logSystem: (p: unknown) => { logged.push(p); return Promise.resolve(); } }));
 
+// (2026-12-24) 개인정보 차단의 보안 로그
+const securityLogged: unknown[][] = [];
+vi.mock('@/lib/security-log', () => ({ logSecurityEvent: (...args: unknown[]) => { securityLogged.push(args); return Promise.resolve(true); } }));
+
 const usage: Record<string, unknown>[] = [];
 vi.mock('@/lib/assistant/persist', () => ({
   writeUsageLog: (row: Record<string, unknown>) => { usage.push(row); return Promise.resolve(); },
@@ -211,6 +215,7 @@ beforeEach(() => {
   objects.clear();
   removed.length = 0;
   uploads.length = 0;
+  securityLogged.length = 0;
   logged.length = 0;
   usage.length = 0;
   Object.assign(state, {
@@ -938,5 +943,49 @@ describe('라우트·마이그레이션', () => {
   it('0030이 ready와 읽은 내용 경로를 짝으로 강제한다', () => {
     const sql = readFileSync('supabase/migrations/0030_chat_attachments.sql', 'utf8');
     expect(sql).toMatch(/CHECK\s*\(\s*\(status\s*=\s*'ready'\)\s*=\s*\(extract_path IS NOT NULL\)\s*\)/);
+  });
+});
+
+// (2026-12-24, A1) 올릴 때 개인정보 차단 — 읽은 글에 주민·외국인등록번호·카드번호·휴대전화 번호 여럿이 있으면 붙이지 않는다
+describe('개인정보가 든 첨부', () => {
+  const PII_MESSAGE = '주민등록번호 꼴 1곳이 있어 붙이지 않았습니다. 개인정보를 지우거나 가린 뒤 다시 올려 주세요.';
+
+  it('주민등록번호가 든 첨부는 failed로 끝나고 이유가 실린다 — 원본을 지우고 읽은 내용은 올리지 않는다', async () => {
+    const up = await uploaded('명단.txt', Buffer.from('성명 홍길동\n주민등록번호 900101-1234567\n', 'utf8'));
+    const res = await confirmUpload(actor, up.id);
+    expect(res).toMatchObject({ ok: true, attachment: { status: 'failed', error: PII_MESSAGE } });
+    expect(db.chat_attachments[0]).toMatchObject({ status: 'failed', extract_path: null, summary: null });
+    expect(objects.has(up.path)).toBe(false);
+    expect(uploads.filter((u) => u.path.endsWith('.json'))).toEqual([]);
+  });
+
+  it('같은 확인을 다시 보내면 같은 failed 행이 온다 — 기록을 되풀이하지 않는다', async () => {
+    const up = await uploaded('명단.txt', Buffer.from('900101-1234567', 'utf8'));
+    await confirmUpload(actor, up.id);
+    expect(await confirmUpload(actor, up.id)).toMatchObject({ ok: true, attachment: { status: 'failed', error: PII_MESSAGE } });
+    expect(securityLogged).toHaveLength(1);
+  });
+
+  it('보안 로그에 자리·종류·건수가 남고 번호는 없다', async () => {
+    const up = await uploaded('명단.txt', Buffer.from('900101-1234567 010-1111-2222 010-3333-4444 010-5555-6666', 'utf8'));
+    await confirmUpload(actor, up.id);
+    expect(securityLogged).toEqual([[actor.departmentId, actor.userId, 'file_upload_blocked', {
+      reason: 'personal_info', where: 'attachment', filename: '명단.txt',
+      findings: [{ kind: 'resident_number', count: 1 }, { kind: 'mobile_phone', count: 3 }],
+    }, 'high']]);
+    expect(JSON.stringify(securityLogged)).not.toContain('900101');
+    expect(JSON.stringify(db.chat_attachments)).not.toContain('900101');
+  });
+
+  it('깨끗한 첨부·담당자 연락처 둘은 지금처럼 ready', async () => {
+    const up = await uploaded('안내.txt', Buffer.from('담당 010-1111-2222, 010-3333-4444\n예산 150000000원 2023 2024 2025 2026', 'utf8'));
+    expect(await confirmUpload(actor, up.id)).toMatchObject({ ok: true, attachment: { status: 'ready' } });
+    expect(securityLogged).toEqual([]);
+  });
+
+  it('사용 기록에는 여전히 파일 이름이 없다', async () => {
+    const up = await uploaded('명단.txt', Buffer.from('900101-1234567', 'utf8'));
+    await confirmUpload(actor, up.id);
+    expect(JSON.stringify(usage)).not.toContain('명단');
   });
 });

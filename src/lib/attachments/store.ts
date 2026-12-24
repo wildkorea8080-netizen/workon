@@ -19,6 +19,7 @@ import {
 import { AttachmentReadError, readAttachment, summarize } from './reader';
 import { NodaError, nodaErrorFields } from '@/lib/noda';
 import type { AttachmentExtract, AttachmentRow } from './types';
+import { logPiiBlock, piiVerdictOfText } from '@/lib/pii-upload-check';
 
 /**
  * 채팅 첨부 — 기록(chat_attachments)과 저장소 객체를 함께 다룬다.
@@ -362,6 +363,16 @@ export async function confirmUpload(
     let status: 'ready' | 'failed';
     try {
       const extract = await readAttachment(bytes, row.file_name);
+      // 개인정보 검사(2026-12-24) — 읽은 글에 주민·외국인등록번호·카드번호·휴대전화 번호 여럿이 있으면 붙이지 않는다.
+      // 읽은 내용을 저장소에 올리기 전에 본다. 원본을 지우고 이유를 남긴 failed로 끝낸다(읽지 못한 파일과 같은 길 — 200)
+      const pii = piiVerdictOfText(extract.text, '붙이지 않았습니다');
+      if (pii.verdict === 'blocked') {
+        await logPiiBlock({ departmentId: actor.departmentId, userId: actor.userId, where: 'attachment', fileName: row.file_name, findings: pii.findings });
+        await discardPending(actor.userId, row, pii.message);
+        const after = await fetchOwnRecord(actor.userId, id);
+        if (after.failed || !after.row) return { ok: false, status: 500, message: MSG_RETRY };
+        return { ok: true, attachment: toClientRow(after.row) };
+      }
       let uploadError: string | null = null;
       try {
         const { error } = await bucket().upload(

@@ -23,6 +23,7 @@ import {
   samePlace, libraryPlaceLabel, libraryContentText, librarySnippet, memberShareIds,
   type LibraryFile, type LibraryFolder, type LibrarySource, type LibrarySpace, type LibraryShare,
 } from '@/lib/my-library-spec';
+import { logPiiBlock, piiVerdictOfText } from '@/lib/pii-upload-check';
 
 export * from '@/lib/my-library-spec';
 
@@ -268,6 +269,13 @@ export async function saveToLibrary(
   ]);
   if (copied === 'missing') return { ok: false, status: 404, message: '원본 파일이 더 남아 있지 않습니다.' };
   if (copied === 'error') return { ok: false, status: 503, message: '파일을 지금 담지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
+  // 개인정보 검사(2026-12-24) — 담을 때 읽은 글로 본다. 걸리면 사본을 지우고 담지 않는다(글을 읽지 못했으면 지금처럼 담는다)
+  const pii = piiVerdictOfText(content, '담지 않았습니다');
+  if (pii.verdict === 'blocked') {
+    await io.removeObject(path);
+    await logPiiBlock({ departmentId: actor.departmentId, userId: actor.userId, where: 'library', fileName: source.file_name, findings: pii.findings });
+    return { ok: false, status: 422, message: pii.message };
+  }
   try {
     const row = await io.insert({
       id,
