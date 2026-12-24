@@ -91,3 +91,27 @@ describe('화면(소스)', () => {
     expect(viewer).toMatch(/<SourceTextBody /);
   });
 });
+
+// 전체 검토(2026-12-24)에서 찾은 것
+describe('검토에서 찾은 것', () => {
+  const dock = readFileSync('src/components/chat/SourceDock.tsx', 'utf8');
+  it('붙는 창은 옛 대화 화면의 머리 막대(z-40) 위에 온다 — 제목·닫기 단추가 가려지지 않게', () => {
+    expect(dock).toMatch(/fixed right-0 top-0 z-50/);
+  });
+  it('대화 화면의 PDF 탭은 우리 주소(프레임 금지 머리글이 붙는 307)를 프레임에 넣지 않는다 — 서명 주소를 JSON으로 받는다', () => {
+    expect(dock).toContain('as=json');
+    expect(dock).not.toMatch(/setPdfUrl\(href\)/);
+    for (const route of ['documents', 'common-documents']) {
+      const src = readFileSync(`src/app/api/${route}/[id]/original/route.ts`, 'utf8');
+      expect(src).toMatch(/searchParams\.get\('as'\) === 'json'/);
+      expect(src).toMatch(/data: \{ url \}/);
+    }
+  });
+  it('PDF 탭을 떠나면 받은 주소를 버린다 — 60초 뒤 죽은 서명 주소를 다시 쓰지 않고, 실패 뒤 다시 누르면 다시 받는다', () => {
+    expect(dock).toMatch(/if \(tab !== 'pdf'\) \{ setPdfUrl\(null\); setPdfError\(null\); \}/);
+    expect(dock).toMatch(/\.catch\(\(\) => null\)/);
+  });
+  it('넓어지면 좁은 화면의 원문 보기 창을 닫아 둔다', () => {
+    expect(readFileSync('src/components/chat/SourcePanel.tsx', 'utf8')).toMatch(/if \(wide\) setViewing\(false\)/);
+  });
+});

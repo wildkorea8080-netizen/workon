@@ -30,18 +30,25 @@ export default function SourceDock({ source, onClose, docAccess }: { source: Ret
   useEffect(() => { setTab('text'); setFileName(null); }, [documentKey]);
   // 원본 주소는 근거마다 다시 받는다(쪽이 다르고, 서명 주소는 60초만 산다)
   useEffect(() => { setPdfUrl(null); setPdfError(null); }, [source]);
+  // 탭을 떠나면 받은 주소를 버린다 — 돌아오면 다시 받는다(죽은 서명 주소·앞 실패를 남기지 않게)
+  useEffect(() => { if (tab !== 'pdf') { setPdfUrl(null); setPdfError(null); } }, [tab]);
 
   // PDF 탭을 눌렀을 때만 원본 주소를 받는다 — 대화 화면은 원본 라우트(그 쪽으로 넘겨 줌), 직원 창은 열쇠로 받은 서명 주소
   useEffect(() => {
     if (tab !== 'pdf' || !source || pdfUrl || pdfError) return;
-    if (!docAccess) {
-      const href = sourceOriginalHref(source);
-      if (href) setPdfUrl(href); else setPdfError('원본을 열 수 없습니다.');
-      return;
-    }
-    if (!docAccess.originalUrl) { setPdfError('원본은 새 탭에서 열어 주세요.'); return; }
+    // 대화 화면: 원본 라우트에서 서명 주소만 받는다(`as=json`) — 라우트의 307은 프레임 금지 머리글 때문에 프레임에 못 넣는다
+    const href = !docAccess ? sourceOriginalHref(source) : null;
+    const request: Promise<string | null> | null = docAccess
+      ? (docAccess.originalUrl ? docAccess.originalUrl(source) : null)
+      : href
+        ? fetch(`${href}${href.includes('?') ? '&' : '?'}as=json`).then(async (res) => {
+            const body = (await res.json().catch(() => null)) as { ok?: boolean; data?: { url?: string } } | null;
+            return res.ok && body?.ok && typeof body.data?.url === 'string' ? body.data.url : null;
+          })
+        : null;
+    if (!request) { setPdfError('원본은 새 탭에서 열어 주세요.'); return; }
     let live = true;
-    void docAccess.originalUrl(source).then((url) => {
+    void request.catch(() => null).then((url) => {
       if (!live) return;
       if (url) setPdfUrl(url); else setPdfError('원본을 지금 열 수 없습니다.');
     });
@@ -64,7 +71,7 @@ export default function SourceDock({ source, onClose, docAccess }: { source: Ret
   const tabClass = (on: boolean) => `whitespace-nowrap border-b-2 px-1 pb-1.5 text-xs font-semibold ${on ? 'border-ws-accent text-ws-accent-text' : 'border-transparent text-slate-500 hover:text-slate-700'}`;
 
   return (
-    <aside aria-label="답변 근거 문서" className={`fixed right-0 top-0 z-30 flex h-full ${SOURCE_DOCK_WIDTH_CLASS} flex-col border-l border-slate-200 bg-white`}>
+    <aside aria-label="답변 근거 문서" className={`fixed right-0 top-0 z-50 flex h-full ${SOURCE_DOCK_WIDTH_CLASS} flex-col border-l border-slate-200 bg-white`}>
       <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-3">
         <div className="min-w-0 border-l-4 border-ws-accent pl-3">
           <div className="truncate text-sm font-bold text-slate-900" title={title}>[{sourceNumber(source)}] {title}</div>
@@ -99,7 +106,7 @@ export default function SourceDock({ source, onClose, docAccess }: { source: Ret
           <p className="border-t border-slate-100 px-5 py-2 text-[11px] text-slate-400">원본이 보이지 않으면 '{openLabel}'로 여세요.</p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <div key={documentKey} className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
           {!text ? (
             <p className="text-sm text-slate-500">이 답변에는 근거 원문이 저장돼 있지 않습니다(이전에 받은 답변). 문서 이름과 위치로 원문을 확인해 주세요.</p>
           ) : textRequest ? (

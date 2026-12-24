@@ -57,6 +57,7 @@ export default function SourcePanel({ source, onClose, docAccess }: SourcePanelP
 
   // 넓은 화면은 화면을 덮지 않고 오른쪽 절반에 붙는 창(2026-12-24) — 문서 글을 바로 불러와 근거 자리를 칠한다
   const wide = useWideScreen();
+  useEffect(() => { if (wide) setViewing(false); }, [wide]);
   if (wide) return <SourceDock source={source} onClose={onClose} docAccess={docAccess} />;
 
   return (

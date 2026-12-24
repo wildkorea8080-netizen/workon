@@ -36,5 +36,9 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   const signed = await signOriginal(row.storage_path!);
   if (!signed) return jsonError('원본을 지금 열 수 없습니다. 잠시 뒤 다시 시도해 주세요.', 503);
   const url = originalUrl(signed, row.file_name, row.file_type, parsePage(request.nextUrl.searchParams.get('page')));
+  // 근거를 나란히 보는 창의 PDF 탭(2026-12-24) — 이 응답에는 프레임 금지 머리글이 붙어 307을 프레임에 넣을 수 없다. 서명 주소를 받아 간다
+  if (request.nextUrl.searchParams.get('as') === 'json') {
+    return NextResponse.json({ ok: true, data: { url } }, { headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } });
+  }
   return NextResponse.redirect(url, { status: 307, headers: { 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer' } });
 }
