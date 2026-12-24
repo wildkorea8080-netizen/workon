@@ -3,6 +3,14 @@
 
 
 
+## 2026-12-25(새벽): 직원 바로 묻기 하루 질문 상한의 최댓값
+
+- 계기: 규정 비서 요금이 기관 정액 + 하루 질문 상한(50명 이하 100회·51~150명 200회·151~300명 400회)인데, 기관 관리자가 하루 상한을 스스로 20,000까지 올릴 수 있었다.
+- 커밋: `16129b2`·`8da77a5`(feat·검토 수정), 앞 배포 기록 `dda10f5` 함께. Preview `workon-j3wy8otd9` Ready → `main` 빨리 감기 → 운영 `dpl_7FdrvxDaQbWakS8KMwcpC7Xuv7qQ`. 되돌릴 때는 `dpl_2fnRCEVoWteWwQpTKtk6mNQ96W6a`(0146 칸은 남겨도 옛 코드가 읽지 않아 해가 없다).
+- 마이그레이션: 0146(`organizations.staff_ask_cap_max`)을 코드보다 먼저 운영 적용 — 읽기 전용 확인: integer·NULL 허용·CHECK 1~20,000·세 기관 모두 빈 값·RLS 켜짐·공개 키 권한 없음.
+- 확인: 전체 시험 626파일 6,581개 중 1개 실패(옛 단언 — 고친 뒤 그 파일 통과, 전체는 다시 돌리지 않음), 새 검토자 검토 1회(Critical 없음, Important 둘 수정), 시험 DB로 CHECK. 배포 뒤 로그인 없이 `/api/staff` 401·`/api/admin/staff-ask` 403·운영자 기관 고치기 PATCH 401·`/staff`·`/login` 200, 함수 icn1.
+- 하지 않은 것: 운영 화면을 브라우저로 보지 않음(운영자 칸·관리자 화면 안내), **기관마다 최댓값을 아직 넣지 않음**(넣기 전에는 예전처럼 제한 없음), 시민 상담 창 상한에는 걸지 않음.
+
 ## 2026-12-24(밤): 개인정보 올리기 차단·이어 물을 질문·근거 나란히 보기·직원이 남긴 질문
 
 - 커밋: `9b0af0c` 뒤 18개, `01424c5`까지. 배포 `dpl_2fnRCEVoWteWwQpTKtk6mNQ96W6a`(Preview `workon-exo57x48l` Ready 뒤 `main` 빨리 감기). 되돌릴 때는 `dpl_GeLUCb6CiZuEXUFuoS4uoq8hxBir`.
