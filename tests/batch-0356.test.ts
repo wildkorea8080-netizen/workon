@@ -33,7 +33,8 @@ describe('붙여 넣기', () => {
 describe('대화 화면', () => {
   const src = readFileSync('src/components/chat/ChatInterface.tsx', 'utf8');
   it('화면 전체가 파일을 받고, 첨부 단추와 같은 길(handlePicked)로 보낸다', () => {
-    expect(src).toMatch(/<div className="relative flex flex-col h-full" \{\.\.\.dropHandlers\}>/);
+    // 2026-12-24: 근거 창이 열리면 오른쪽 여백을 두느라 클래스가 템플릿 글이 됐다 — 바깥 틀이 놓기를 받는 것은 그대로
+    expect(src).toMatch(/<div className=\{`relative flex flex-col h-full [^`]*`\} \{\.\.\.dropHandlers\}>/);
     expect(src).toMatch(/const attachFromOutside = [\s\S]{0,400}handlePicked\(files\)/);
   });
   it('답을 받는 동안·받지 않는 비서는 막고 알린다', () => {
