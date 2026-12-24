@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { formatFileSize } from '@/lib/file-size';
 import { fetchOkJson } from '@/lib/ok-json';
+import { attachmentReadyText } from '@/lib/attachments/chip-text';
 
 /** 이 대화의 첨부 목록을 못 읽었을 때(2026-11-22) — 예전엔 줄이 사라져 첨부가 없는 대화처럼 보였다 */
 const ATTACHMENTS_UNREAD = '이 대화의 첨부 목록을 지금 불러오지 못했습니다 — 올린 파일은 그대로 있습니다. 잠시 뒤 다시 열어 주세요.';
@@ -15,10 +16,8 @@ function stageText(chip: FileChip): string {
       return '올리는 중';
     case 'reading':
       return '읽는 중';
-    case 'ready': {
-      const tables = chip.attachment?.summary?.tables.length ?? 0;
-      return tables > 0 ? `준비됨 · 표 ${tables}개` : '준비됨';
-    }
+    case 'ready':
+      return attachmentReadyText(chip.attachment?.summary);
     case 'failed':
       return `실패: ${chip.error ?? '파일을 읽지 못했습니다.'}`;
   }

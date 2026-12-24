@@ -18,6 +18,7 @@ import SourcePanel from './SourcePanel';
 import { SOURCE_DOCK_PAD_CLASS } from './source-dock';
 import { PendingFileChips, ConversationAttachments } from './AttachmentChips';
 import DocTagFilter from './DocTagFilter';
+import { chatToolChips } from '@/lib/chat-tools';
 import { isBasisDate } from '@/lib/chat-basis-date';
 import { useFileAttachments } from './useFileAttachments';
 import ReusableFilePicker from './ReusableFilePicker';
@@ -221,7 +222,10 @@ export default function ChatInterface({
   const [docTags, setDocTags] = useState<string[]>([]);
   // 적용 기준일(2026-11-26) — 비면 오늘. 그날 시행 중인 판으로 찾는다
   const [basisDate, setBasisDate] = useState('');
-  useEffect(() => { setDocTags([]); }, [selectedAgent.id]);
+  // 입력창 '도구'(2026-12-25) — 접어 두고 누르면 편다. 다른 비서로 바꾸면 접는다(앞 비서의 도구 칸이 남지 않게)
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolChips = canFilterDocs ? chatToolChips(docTags, basisDate) : [];
+  useEffect(() => { setDocTags([]); setToolsOpen(false); }, [selectedAgent.id]);
   // 보낼 때마다 올려 대화의 첨부 목록을 다시 불러오게 한다
   const [attachmentsRefresh, setAttachmentsRefresh] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -1359,13 +1363,34 @@ export default function ChatInterface({
             <button type="button" onClick={onChangeAgent} className="whitespace-nowrap rounded-full border border-amber-300 bg-white px-3 py-0.5 text-amber-900 hover:bg-amber-100">다른 비서 고르기</button>
           </div>
         )}
-        {canFilterDocs && <DocTagFilter key={selectedAgent.id} agentId={selectedAgent.id} value={docTags} onChange={setDocTags} disabled={isLoading} />}
-        {canFilterDocs && (
-          <label className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
-            <span>적용 기준일</span>
-            <input type="date" aria-label="적용 기준일" value={basisDate} min="1948-01-01" max="2100-12-31" disabled={isLoading} onChange={(e) => setBasisDate(e.target.value)} className="rounded border border-slate-300 px-1 py-0.5" />
-            {basisDate ? <button type="button" onClick={() => setBasisDate('')} className="underline">오늘 기준으로</button> : <span className="text-slate-400">비우면 오늘 시행 중인 판으로 찾습니다</span>}
-          </label>
+        {/* 도구 칸(2026-12-25) — 문서 좁히기·적용 기준일·지난 파일·문구·지침을 '도구' 단추 하나로. 접혀 있어도 고른 것은 아래 표시로 남는다 */}
+        {toolsOpen && (
+          <div id="chat-tools" className="mb-2 rounded-xl border border-slate-200 bg-white px-3 pt-2">
+            {canFilterDocs && <DocTagFilter key={selectedAgent.id} agentId={selectedAgent.id} value={docTags} onChange={setDocTags} disabled={isLoading} />}
+            {canFilterDocs && (
+              <label className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                <span>적용 기준일</span>
+                <input type="date" aria-label="적용 기준일" value={basisDate} min="1948-01-01" max="2100-12-31" disabled={isLoading} onChange={(e) => setBasisDate(e.target.value)} className="rounded border border-slate-300 px-1 py-0.5" />
+                {basisDate ? <button type="button" onClick={() => setBasisDate('')} className="underline">오늘 기준으로</button> : <span className="text-slate-400">비우면 오늘 시행 중인 판으로 찾습니다</span>}
+              </label>
+            )}
+            <div className="mb-2 flex flex-wrap items-center gap-1">
+              {canAttachFiles && <ReusableFilePicker disabled={isLoading} onPick={fileAttach.addReused} />}
+              <SavedPromptPicker disabled={false} current={inputMessage} onPick={(body) => { setInputMessage((cur) => insertPrompt(cur, body)); textareaRef.current?.focus(); }} />
+              {!selectedAgent.app_definition && <ChatInstructionsButton />}
+            </div>
+          </div>
+        )}
+        {/* 도구 칸 끝 */}
+        {!toolsOpen && toolChips.length > 0 && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
+            {toolChips.map((c) => (
+              <span key={c.kind} className="inline-flex max-w-full items-center gap-1 rounded-full border border-ws-accent/20 bg-ws-accent/5 px-2.5 py-0.5 text-slate-700">
+                <span className="truncate">{c.text}</span>
+                <button type="button" disabled={isLoading} aria-label={`${c.text} 지우기`} onClick={() => (c.kind === 'tags' ? setDocTags([]) : setBasisDate(''))} className="text-slate-500 hover:text-slate-900 disabled:opacity-40">✕</button>
+              </span>
+            ))}
+          </div>
         )}
         <PendingFileChips chips={fileAttach.chips} onRemove={fileAttach.remove} />
 
@@ -1447,9 +1472,16 @@ export default function ChatInterface({
               )}
             </button>
           )}
-          {canAttachFiles && <ReusableFilePicker disabled={isLoading} onPick={fileAttach.addReused} />}
-          <SavedPromptPicker disabled={false} current={inputMessage} onPick={(body) => { setInputMessage((cur) => insertPrompt(cur, body)); textareaRef.current?.focus(); }} />
-          {!selectedAgent.app_definition && <ChatInstructionsButton />}
+          <button
+            type="button"
+            aria-expanded={toolsOpen}
+            aria-controls="chat-tools"
+            onClick={() => setToolsOpen((v) => !v)}
+            title="문서 좁히기·적용 기준일·지난 파일·자주 쓰는 문구·내 답변 지침"
+            className={`h-8 flex-shrink-0 whitespace-nowrap rounded-lg px-2 text-xs font-medium hover:bg-white hover:text-ws-accent ${toolsOpen ? 'bg-white text-ws-accent' : 'text-slate-500'}`}
+          >
+            도구{toolChips.length > 0 ? ` ${toolChips.length}` : ''}
+          </button>
           <textarea
             ref={textareaRef}
             value={inputMessage}

@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { batchProgress } from '@/lib/apps/batch-progress';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { APP_MAX_FILES, renderAppInput, type AppDefinition } from '@/lib/apps/definition';
 import { estimateAppCalls } from '@/lib/apps/call-estimate';
@@ -242,11 +243,18 @@ export default function AppBatchPanel({ agentId, agentName, definition, disabled
           {listUnread && <p role="alert" className="text-xs text-amber-700">{BATCH_LIST_UNREAD}{batches.length > 0 ? ' 아래는 앞서 읽은 목록입니다.' : ''}</p>}
           {batches.length > 0 && (
             <ul className="space-y-2 text-xs">
-              {batches.map((b) => (
+              {batches.map((b) => { const progress = batchProgress(b); return (
                 <li key={b.id} className="rounded-lg border border-slate-200 p-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-medium">{b.name}</span>
                     <span className={b.status === 'running' ? 'text-ws-accent-text' : b.status === 'stopped' ? 'text-red-700' : 'text-slate-600'}>{BATCH_STATUS_LABELS[b.status]} · 완료 {b.done}/{b.total}{b.failed ? ` · 실패 ${b.failed}` : ''}{b.skipped ? ` · 건너뜀 ${b.skipped}` : ''}{b.documentCount ? ` · 문서 ${b.documentCount}개` : ''}{b.expectChecked ? ` · 핵심어 맞음 ${b.expectPassed ?? 0}/${b.expectChecked}` : ''}{batchJudgeSummary(b)}{batchAgreementSummary(b.agreement)}</span>
+                  </div>
+                  {/* 진행 막대(2026-12-25) — 완료·실패·건너뜀·남음. 숫자는 위 글 그대로 */}
+                  <div role="progressbar" aria-label={`${b.name} 진행`} aria-valuemin={0} aria-valuemax={b.total} aria-valuenow={progress.finished} aria-valuetext={progress.label}
+                    className="mt-1.5 flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                    <span className="bg-ws-accent" style={{ width: `${progress.done}%` }} />
+                    <span className="bg-red-400" style={{ width: `${progress.failed}%` }} />
+                    <span className="bg-slate-300" style={{ width: `${progress.skipped}%` }} />
                   </div>
                   <p className="mt-1 text-slate-500">{kst(b.createdAt)}{b.finishedAt ? ` ~ ${kst(b.finishedAt)}` : ''}{b.stopReason ? ` — ${b.stopReason}` : ''}</p>
                   <div className="mt-1 flex gap-3">
@@ -257,7 +265,7 @@ export default function AppBatchPanel({ agentId, agentName, definition, disabled
                   </div>
                   {itemsOpen === b.id && <AppBatchItems batchId={b.id} fields={definition.fields} onChanged={(next) => setBatches((list) => list.map((x) => (x.id === next.id ? { ...x, ...next } : x)))} />}
                 </li>
-              ))}
+              ); })}
             </ul>
           )}
         </div>

@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, TASK_STATUS_LABEL, formatDateTime } from '@/lib/work/client';
-import { emptyListText } from '@/lib/ok-json';
+import { emptyListText, fetchOkJson } from '@/lib/ok-json';
 import { dueLabel } from '@/lib/work/due-date';
 import { Card, ErrorNote, PageTitle, StatusBadge, statusTone } from './WorkShell';
 import HomeAsk from './HomeAsk';
+import { HOME_FAVORITE_COUNT, HOME_TITLE, homeGreeting } from './home-greeting';
 import WorkflowCard from './WorkflowCard';
 import type { ArtifactDto, TaskDto, WorkflowSummaryDto } from './types';
 
@@ -20,10 +21,15 @@ export default function WorkHome() {
   const [tasks, setTasks] = useState<TaskDto[] | null>(null);
   const [files, setFiles] = useState<ArtifactDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 인사에 쓸 이름·직위(2026-12-25) — 못 읽으면 예전 제목 그대로(오류로 알리지 않는다 — 인사일 뿐)
+  const [title, setTitle] = useState(HOME_TITLE);
   // 못 읽은 것은 따로 기억한다 — 못 읽은 작업 수를 '…'(읽는 중)로, 최근 작업을 빈 표로 보이지 않게
   const [unread, setUnread] = useState({ workflows: false, tasks: false, files: false });
 
   useEffect(() => {
+    void fetchOkJson<{ data?: { name?: string | null; jobTitle?: string | null } }>('/api/my/profile').then((r) => {
+      if (r?.data) setTitle(homeGreeting(r.data.name, r.data.jobTitle));
+    });
     void (async () => {
       const [w, t, f] = await Promise.all([
         api<{ settings: { newTasksEnabled: boolean }; workflows: WorkflowSummaryDto[] }>('/api/workflows'),
@@ -44,12 +50,12 @@ export default function WorkHome() {
 
   const review = tasks?.filter((t) => t.status === 'needs_review') ?? [];
   const active = tasks?.filter((t) => ['draft', 'ready', 'processing'].includes(t.status)) ?? [];
-  const favorite = (workflows ?? []).filter((w) => w.available).concat((workflows ?? []).filter((w) => !w.available)).slice(0, 3);
+  const favorite = (workflows ?? []).filter((w) => w.available).concat((workflows ?? []).filter((w) => !w.available)).slice(0, HOME_FAVORITE_COUNT);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 md:px-8">
       <PageTitle
-        title="오늘 어떤 업무를 처리하시겠어요?"
+        title={title}
         subtitle="업무를 고르고 자료를 넣으면 기관 양식에 맞춘 한글(HWPX)·엑셀(XLSX) 파일을 만듭니다."
         action={
           newTasksEnabled ? (
