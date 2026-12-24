@@ -36,7 +36,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function oneLine(v: unknown): string | null {
   if (v === undefined || v === null) return '';
   if (typeof v !== 'string') return null;
-  return v.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  // 보이지 않는 글자(\p{Cf})는 없는 것으로 — 띄어쓰기로 바꾸면 그 글자를 끼운 주민등록번호가 검사를 빠져나간다
+  return v.normalize('NFC').replace(/\p{Cf}/gu, '').replace(/\p{Cc}/gu, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** 질문 글 다듬기 — 줄바꿈은 남기되 빈 줄은 버리고, 줄마다 공백을 하나로 */

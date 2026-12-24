@@ -38,6 +38,10 @@ describe('입력 다듬기', () => {
     expect(JSON.stringify(r)).not.toContain('900101');
     expect(parseHandoffInput({ logId: LOG, question: '질문', contact: '900101-1234567' }).ok).toBe(false);
   });
+  it('이름·연락처에 보이지 않는 글자를 끼운 번호도 막는다(검토에서 찾은 것) — 끼운 글자는 띄어쓰기가 아니라 없는 것으로', () => {
+    expect(parseHandoffInput({ logId: LOG, question: '질문', contact: '900101-1\u200b234567' })).toEqual({ ok: false, message: HANDOFF_MESSAGES.personalInfo });
+    expect(parseHandoffInput({ logId: LOG, question: '질문', name: '김\u200b주무관' })).toMatchObject({ ok: true, value: { name: '김주무관' } });
+  });
   it('연락처의 휴대전화는 받는다 — 적으라고 만든 칸이다', () => {
     expect(parseHandoffInput({ logId: LOG, question: '질문입니다', contact: '010-1234-5678 / 내선 123' }).ok).toBe(true);
   });
@@ -118,8 +122,10 @@ describe('서버 흐름(소스)', () => {
     const lib = readFileSync('src/lib/staff-ask/handoff.ts', 'utf8');
     expect(lib.match(/\.eq\('organization_id', orgId\)/g)?.length).toBeGreaterThanOrEqual(3);
   });
-  it('30일 지난 것은 기록과 함께 지운다', () => {
-    expect(readFileSync('src/lib/staff-ask/purge.ts', 'utf8')).toContain("from('staff_ask_handoffs')");
+  it('30일 지난 것은 기록과 함께 지운다 — 기록 지우기가 실패해도 남긴 질문은 지운다(검토에서 찾은 것)', () => {
+    const src = readFileSync('src/lib/staff-ask/purge.ts', 'utf8');
+    expect(src).toContain("from('staff_ask_handoffs')");
+    expect(src.indexOf("from('staff_ask_handoffs')")).toBeLessThan(src.indexOf("from('staff_ask_logs')"));
   });
 });
 
