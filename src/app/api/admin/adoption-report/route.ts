@@ -3,12 +3,14 @@ import { getServerAuthSession, isAdminSession } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { getActorScope } from '@/lib/actor-scope';
 import { adoptionRows, currentMonth, monthRange, parseMonth, previousMonth, readAdoptionStats } from '@/lib/adoption-report';
+import { adoptionHwpxHeaders, adoptionReportHwpxFile } from '@/lib/adoption-report-hwpx';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * 월별 도입 현황 보고서(0056) — 기관 관리자만. `?month=YYYY-MM`(한국 시간 달, 비우면 이번 달)과 그 전월을 DB 함수로 센다.
  * 범위는 관리자의 관리 범위(자기 부서 + 하위)이고, 숫자만 돌려준다(직원·질문 원문·결과 글 없음).
+ * (2026-12-25) `format=hwpx`면 같은 줄을 한글 파일로. 직원 바로 묻기 답변 수는 사용 기록에서 센다(이어 물을 질문 호출은 `kind` 표시로 뺌).
  */
 function jsonError(message: string, status: number) {
   return NextResponse.json({ ok: false, error: { message } }, { status });
@@ -35,16 +37,30 @@ export async function GET(request: NextRequest) {
       if (error) throw new Error(error.message);
       return readAdoptionStats(data);
     };
-    const [current, prior] = await Promise.all([call(month), call(previous)]);
-    return NextResponse.json({
-      ok: true,
-      data: {
-        month, previous,
-        departments: actor.managedDepartmentIds.length,
-        partial: month === currentMonth(Date.now()),
-        rows: adoptionRows(current, prior),
-      },
-    });
+    // 직원 바로 묻기(로그인 없는 창) 답변 수 — 사람이 없는 기록이라 DB 함수의 직원·질문 수에 들지 않는다
+    const staffAnswers = async (m: string) => {
+      const { from, to } = monthRange(m);
+      const { count, error } = await supabaseAdmin.from('usage_logs').select('id', { count: 'exact', head: true })
+        .eq('action', 'staff_ask').in('department_id', actor.managedDepartmentIds).is('details->>kind', null)
+        .gte('created_at', from).lt('created_at', to);
+      if (error || count === null) throw new Error('staff_ask count');
+      return count;
+    };
+    const [current, prior, staffNow, staffPrior] = await Promise.all([call(month), call(previous), staffAnswers(month), staffAnswers(previous)]);
+    const data = {
+      month, previous,
+      departments: actor.managedDepartmentIds.length,
+      partial: month === currentMonth(Date.now()),
+      rows: adoptionRows(current, prior, { value: staffNow, previous: staffPrior }),
+    };
+    if (request.nextUrl.searchParams.get('format') === 'hwpx') {
+      const org = await supabaseAdmin.from('organizations').select('name').eq('id', actor.organizationId).maybeSingle();
+      if (org.error) throw new Error('organization name');
+      const file = await adoptionReportHwpxFile({ ...data, organizationName: org.data?.name ?? null, createdAt: new Date() });
+      if (!file.ok) return jsonError(file.message, file.status);
+      return new NextResponse(new Uint8Array(file.bytes), { headers: adoptionHwpxHeaders(month) });
+    }
+    return NextResponse.json({ ok: true, data });
   } catch (error) {
     console.error('[adoption-report]', error);
     return jsonError('도입 현황을 집계하지 못했습니다.', 500);

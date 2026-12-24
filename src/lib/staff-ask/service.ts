@@ -45,7 +45,8 @@ export interface StaffAskDeps {
   resolveModel(requested: string | null, orgId: string): Promise<string>;
   stream(req: LlmRequest): AsyncGenerator<LlmStreamEvent>;
   finishLog(id: string, patch: StaffLogPatch): Promise<void>;
-  logUsage(departmentId: string, agentId: string, usage: LlmUsage): Promise<void>;
+  /** kind — 답이 아닌 호출의 표시('follow_up'). 답은 비운다(도입 현황이 표시 없는 기록을 답변 수로 센다) */
+  logUsage(departmentId: string, agentId: string, usage: LlmUsage, kind?: 'follow_up'): Promise<void>;
   now(): number;
   /** (2026-12-24) 답 뒤 이어 물을 질문 — 둘 다 있을 때만 만든다. 모델은 기관이 허용한 것 중 가장 싼 것 */
   complete?(req: LlmRequest): Promise<LlmCompletion>;
@@ -207,7 +208,7 @@ async function* answer(
     const followModel = await deps.followUpModel(org.id);
     const follow = await suggestFollowUps({ question, answer: text, model: followModel }, deps.complete);
     // 읽을 질문이 없어도 쓴 토큰은 기록한다(기관 예산·월 토큰)
-    if (follow.usage) await deps.logUsage(agent.department_id, agent.id, follow.usage);
+    if (follow.usage) await deps.logUsage(agent.department_id, agent.id, follow.usage, 'follow_up');
     if (follow.questions.length > 0) yield { type: 'followups', questions: follow.questions };
   } catch {
     // 제안은 덤이다 — 못 만들면 내지 않는다

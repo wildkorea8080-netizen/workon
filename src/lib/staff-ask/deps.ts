@@ -70,9 +70,9 @@ export function staffAskDeps(): StaffAskDeps {
       const { error } = await supabaseAdmin.from('staff_ask_logs').update(patch).eq('id', id);
       if (error) await logSystem({ level: 'warning', category: 'database', message: '직원 바로 묻기 기록을 마무리하지 못했습니다', details: { code: error.code ?? 'error', result: patch.result } });
     },
-    logUsage: (departmentId, agentId, usage) => writeUsageLog({
+    logUsage: (departmentId, agentId, usage, kind) => writeUsageLog({
       departmentId, userId: null, action: 'staff_ask', resourceType: 'agent', resourceId: agentId,
-      details: buildUsageDetails(usage, { agent_id: agentId }),
+      details: buildUsageDetails(usage, { agent_id: agentId, ...(kind ? { kind } : {}) }),
     }),
     now: () => Date.now(),
   };

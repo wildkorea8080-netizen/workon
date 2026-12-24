@@ -31,6 +31,20 @@ const HEADER = ['위치', '구분', '현행(옛 판)', '개정(새 판)'];
 const KIND_LABEL = { changed: '고침', removed: '삭제', added: '신설' } as const;
 const UNUSED_HEADINGS = new Set(['□ 추진 경과', '□ 향후 계획', '□ 건의 사항', '{{추진 경과}}', '{{향후 계획}}', '{{건의 사항}}']);
 
+/** 표준 보고서 양식에서 쓰지 않는 칸 제목(추진 경과·향후 계획·건의 사항)을 지운 바이트 — 개요·주요 내용만 쓰는 표 보고서(신구대비표·도입 현황)가 함께 쓴다 */
+export async function reportWithoutUnusedHeadings(template: Buffer): Promise<Buffer> {
+  const doc = await openHwpx(template);
+  const sections = new Map<string, string>();
+  for (const name of doc.sections) {
+    const xml = await readEntry(doc.zip, name);
+    const edits = scanParagraphs(xml, paragraphPrefix(xml))
+      .filter((p) => UNUSED_HEADINGS.has(p.text.trim()))
+      .map((p) => ({ start: p.start, end: p.end, text: '' }));
+    sections.set(name, applyEdits(xml, edits));
+  }
+  return writeHwpx(doc, sections);
+}
+
 type ChangeRow = Extract<CompareRow, { kind: 'changed' | 'removed' | 'added' }>;
 
 function cut(text: string): string {
@@ -91,17 +105,7 @@ export async function buildEditionCompareHwpx(template: Buffer, input: EditionCo
     );
   }
 
-  // 쓰지 않는 칸 제목(추진 경과·향후 계획·건의 사항)을 지운다
-  const doc = await openHwpx(template);
-  const sections = new Map<string, string>();
-  for (const name of doc.sections) {
-    const xml = await readEntry(doc.zip, name);
-    const edits = scanParagraphs(xml, paragraphPrefix(xml))
-      .filter((p) => UNUSED_HEADINGS.has(p.text.trim()))
-      .map((p) => ({ start: p.start, end: p.end, text: '' }));
-    sections.set(name, applyEdits(xml, edits));
-  }
-  const base = await writeHwpx(doc, sections);
+  const base = await reportWithoutUnusedHeadings(template);
 
   const side = (label: string, s: EditionCompareWorkbookInput['old']) =>
     `${label}: ${s.name}${s.effective_from ? ` (시행 ${s.effective_from})` : ''}${s.status === 'retired' ? ' — 지난 판' : ''}`;

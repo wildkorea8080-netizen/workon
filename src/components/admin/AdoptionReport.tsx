@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { adoptionCsv, formatAdoptionChange, formatAdoptionValue, recentMonths, type AdoptionRow } from '@/lib/adoption-report';
+import { serverErrorText } from '@/lib/ok-json';
 import DepartmentAdoption from './DepartmentAdoption';
+
+const HWPX_FAILED = '한글 파일을 만들지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
 
 type Report = { month: string; previous: string; departments: number; partial: boolean; rows: AdoptionRow[] };
 
@@ -16,6 +19,8 @@ export default function AdoptionReport() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hwpxBusy, setHwpxBusy] = useState(false);
+  const [hwpxError, setHwpxError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -35,6 +40,23 @@ export default function AdoptionReport() {
     URL.revokeObjectURL(url);
   }
 
+  // 한글 파일 — 받아 본 뒤 저장한다(거절은 화면에 알림). 숫자는 서버가 다시 센다
+  async function downloadHwpx() {
+    if (!report || hwpxBusy) return;
+    setHwpxBusy(true); setHwpxError(null);
+    try {
+      const res = await fetch(`/api/admin/adoption-report?month=${encodeURIComponent(report.month)}&format=hwpx`);
+      if (!res.ok) { setHwpxError(serverErrorText(await res.json().catch(() => null), HWPX_FAILED)); return; }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a'); a.href = url; a.download = `도입현황-${report.month}.hwpx`; a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setHwpxError(HWPX_FAILED);
+    } finally {
+      setHwpxBusy(false);
+    }
+  }
+
   let lastGroup = '';
   return (
     <section aria-label="월별 도입 현황" className="space-y-3 rounded-xl border border-slate-200 bg-white p-5">
@@ -48,10 +70,12 @@ export default function AdoptionReport() {
             {months.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
           <button type="button" onClick={download} disabled={!report} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40">CSV 내려받기</button>
+          <button type="button" onClick={downloadHwpx} disabled={!report || hwpxBusy} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40">{hwpxBusy ? '만드는 중…' : '한글 파일'}</button>
         </div>
       </div>
       {loading && <p role="status" className="text-sm text-slate-500">집계하는 중…</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {hwpxError && <p role="alert" className="text-sm text-red-700">{hwpxError}</p>}
       {report && !loading && (
         <>
           {report.partial && <p className="text-xs text-amber-700">이번 달은 아직 끝나지 않았습니다 — 오늘까지의 숫자입니다.</p>}

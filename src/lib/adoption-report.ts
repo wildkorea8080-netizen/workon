@@ -101,7 +101,7 @@ export interface AdoptionRow {
 }
 
 /** 보고서 줄 — 이번 달·전월. 비율은 분모가 0이면 null('—') */
-export function adoptionRows(current: AdoptionStats, previous: AdoptionStats): AdoptionRow[] {
+export function adoptionRows(current: AdoptionStats, previous: AdoptionStats, staffAsk?: { value: number | null; previous: number | null }): AdoptionRow[] {
   const both = (f: (s: AdoptionStats) => number | null) => ({ value: f(current), previous: f(previous) });
   return [
     { key: 'registered_users', group: '채택', label: '등록 직원', unit: 'people', ...both((s) => s.registered_users), note: '지금 활성인 계정(탈퇴·슈퍼관리자 제외). 전월 칸도 지금 기준입니다.' },
@@ -113,6 +113,8 @@ export function adoptionRows(current: AdoptionStats, previous: AdoptionStats): A
     { key: 'app_runs', group: '사용', label: '입력형 앱 실행', unit: 'count', ...both((s) => s.app_runs), note: '입력형 앱으로 시작한 대화(시험 판 실행 포함).' },
     { key: 'apps_used', group: '사용', label: '쓰인 입력형 앱', unit: 'count', ...both((s) => s.apps_used), note: '한 번 이상 실행된 앱 수.' },
     { key: 'documents_generated', group: '사용', label: '대화에서 만든 파일', unit: 'count', ...both((s) => s.documents_generated), note: '양식 채우기(한글·Word)와 표 합치기(엑셀).' },
+    // 직원 바로 묻기(로그인 없는 창) — 부르는 쪽이 수를 줄 때만. 사람을 모르는 창이라 '쓴 직원'에는 들지 않는다
+    ...(staffAsk ? [{ key: 'staff_ask_answers', group: '사용' as const, label: '직원 바로 묻기 답변', unit: 'count' as const, value: staffAsk.value, previous: staffAsk.previous, note: '로그인 없이 묻는 직원 창에서 AI가 답한 질문 수(하루 상한에 걸렸거나 읽힌 문서가 없어 답하지 않은 질문은 빠짐). 누가 물었는지 모르는 창이라 위 직원 수에는 들지 않습니다.' }] : []),
     { key: 'tasks_created', group: '업무 작업', label: '새 업무 작업', unit: 'count', ...both((s) => s.tasks_created), note: '업무 비서로 시작한 작업.' },
     { key: 'tasks_completed', group: '업무 작업', label: '검토 완료한 작업', unit: 'count', ...both((s) => s.tasks_completed), note: '그 달에 검토 완료로 승인된 작업(뒤에 다시 연 작업은 빠집니다).' },
     { key: 'artifacts', group: '업무 작업', label: '만든 결과 파일', unit: 'count', ...both((s) => s.artifacts), note: '업무 작업이 만든 한글·엑셀 파일.' },

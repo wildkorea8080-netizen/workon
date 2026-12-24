@@ -142,7 +142,7 @@ describe('답 뒤 이어 물을 질문', () => {
     if (!out.ok) throw new Error('rejected');
     await collect(out.events);
     expect(d.logUsage).toHaveBeenCalledTimes(2);
-    expect(d.logUsage).toHaveBeenLastCalledWith(DEPT, A1, followUsage);
+    expect(d.logUsage).toHaveBeenLastCalledWith(DEPT, A1, followUsage, 'follow_up');
   });
   it('근거를 찾지 못한 답에는 제안을 만들지 않는다', async () => {
     const d = withFollowUps({ prepare: async () => ({ chunks: [], systemAddendum: '[문서 검색 결과 없음]' }) });
