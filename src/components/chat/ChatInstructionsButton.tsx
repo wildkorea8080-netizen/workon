@@ -9,7 +9,7 @@ import { CHAT_INSTRUCTIONS_MAX, CHAT_INSTRUCTIONS_PLACEHOLDER, CHAT_INSTRUCTIONS
  * 내 답변 지침(2026-12-01, 0140) — 소속·직급·문체·형식을 한 번 적어 두면 이 화면에서 보내는 모든 질문에 붙는다
  * (입력형 앱 실행에는 붙지 않는다). 저장은 서버가 본인 것만 받는다. 못 읽으면 '없음'으로 보이지 않고 저장을 막는다
  */
-export default function ChatInstructionsButton() {
+export default function ChatInstructionsButton({ onActiveChange }: { onActiveChange?: (active: boolean) => void } = {}) {
   const [open, setOpen] = useState(false);
   /** 저장된 지침 — null은 아직 못 읽음 */
   const [saved, setSaved] = useState<string | null>(null);
@@ -61,6 +61,9 @@ export default function ChatInstructionsButton() {
   });
 
   const active = Boolean(saved);
+  // 접힌 도구 칸 밖에서도 '지침이 붙는다'를 보이게 알린다(2026-12-25)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { onActiveChange?.(active); }, [active]);
   return (
     <div className="relative flex-shrink-0">
       <button

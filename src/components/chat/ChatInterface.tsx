@@ -224,7 +224,9 @@ export default function ChatInterface({
   const [basisDate, setBasisDate] = useState('');
   // 입력창 '도구'(2026-12-25) — 접어 두고 누르면 편다. 다른 비서로 바꾸면 접는다(앞 비서의 도구 칸이 남지 않게)
   const [toolsOpen, setToolsOpen] = useState(false);
-  const toolChips = canFilterDocs ? chatToolChips(docTags, basisDate) : [];
+  // 지침은 대화에만 붙는다(입력형 앱 실행에는 붙지 않는다) — 저장 여부는 지침 단추가 알린다
+  const [instructionsActive, setInstructionsActive] = useState(false);
+  const toolChips = chatToolChips(canFilterDocs ? docTags : [], canFilterDocs ? basisDate : '', !selectedAgent.app_definition && instructionsActive);
   useEffect(() => { setDocTags([]); setToolsOpen(false); }, [selectedAgent.id]);
   // 보낼 때마다 올려 대화의 첨부 목록을 다시 불러오게 한다
   const [attachmentsRefresh, setAttachmentsRefresh] = useState(0);
@@ -1364,8 +1366,9 @@ export default function ChatInterface({
           </div>
         )}
         {/* 도구 칸(2026-12-25) — 문서 좁히기·적용 기준일·지난 파일·문구·지침을 '도구' 단추 하나로. 접혀 있어도 고른 것은 아래 표시로 남는다 */}
-        {toolsOpen && (
-          <div id="chat-tools" className="mb-2 rounded-xl border border-slate-200 bg-white px-3 pt-2">
+        {/* 접어도 없애지 않고 가린다 — 적던 문구 이름·지침 초안이 남고, 태그는 비서마다 한 번만 읽는다 */}
+        {(
+          <div id="chat-tools" role="group" aria-label="도구" hidden={!toolsOpen} className="mb-2 rounded-xl border border-slate-200 bg-white px-3 pt-2">
             {canFilterDocs && <DocTagFilter key={selectedAgent.id} agentId={selectedAgent.id} value={docTags} onChange={setDocTags} disabled={isLoading} />}
             {canFilterDocs && (
               <label className="mb-2 flex flex-wrap items-center gap-2 text-xs text-slate-600">
@@ -1377,7 +1380,7 @@ export default function ChatInterface({
             <div className="mb-2 flex flex-wrap items-center gap-1">
               {canAttachFiles && <ReusableFilePicker disabled={isLoading} onPick={fileAttach.addReused} />}
               <SavedPromptPicker disabled={false} current={inputMessage} onPick={(body) => { setInputMessage((cur) => insertPrompt(cur, body)); textareaRef.current?.focus(); }} />
-              {!selectedAgent.app_definition && <ChatInstructionsButton />}
+              {!selectedAgent.app_definition && <ChatInstructionsButton onActiveChange={setInstructionsActive} />}
             </div>
           </div>
         )}
@@ -1387,7 +1390,7 @@ export default function ChatInterface({
             {toolChips.map((c) => (
               <span key={c.kind} className="inline-flex max-w-full items-center gap-1 rounded-full border border-ws-accent/20 bg-ws-accent/5 px-2.5 py-0.5 text-slate-700">
                 <span className="truncate">{c.text}</span>
-                <button type="button" disabled={isLoading} aria-label={`${c.text} 지우기`} onClick={() => (c.kind === 'tags' ? setDocTags([]) : setBasisDate(''))} className="text-slate-500 hover:text-slate-900 disabled:opacity-40">✕</button>
+                {c.kind !== 'instructions' && <button type="button" disabled={isLoading} aria-label={`${c.text} 지우기`} onClick={() => (c.kind === 'tags' ? setDocTags([]) : setBasisDate(''))} className="text-slate-500 hover:text-slate-900 disabled:opacity-40">✕</button>}
               </span>
             ))}
           </div>
@@ -1476,6 +1479,7 @@ export default function ChatInterface({
             type="button"
             aria-expanded={toolsOpen}
             aria-controls="chat-tools"
+            aria-label={toolChips.length > 0 ? `도구 — 고른 것 ${toolChips.length}개` : '도구'}
             onClick={() => setToolsOpen((v) => !v)}
             title="문서 좁히기·적용 기준일·지난 파일·자주 쓰는 문구·내 답변 지침"
             className={`h-8 flex-shrink-0 whitespace-nowrap rounded-lg px-2 text-xs font-medium hover:bg-white hover:text-ws-accent ${toolsOpen ? 'bg-white text-ws-accent' : 'text-slate-500'}`}

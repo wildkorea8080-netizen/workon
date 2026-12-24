@@ -142,7 +142,7 @@ describe('화면', () => {
   it('문서 찾기가 켜진 비서에 입력창 위 문서 좁히기, 요청에 doc_tags, 다른 비서로 바꾸면 비움', () => {
     expect(chat).toContain('{canFilterDocs && <DocTagFilter key={selectedAgent.id} agentId={selectedAgent.id} value={docTags} onChange={setDocTags} disabled={isLoading} />}');
     expect(chat).toContain('doc_tags: !skipDocuments && req.docTags.length > 0 ? req.docTags : undefined,');
-    expect(chat).toContain('useEffect(() => { setDocTags([]); }, [selectedAgent.id]);');
+    expect(chat).toMatch(/useEffect\(\(\) => \{ setDocTags\(\[\]\);[^}]*\}, \[selectedAgent\.id\]\);/); // 2026-12-25부터 도구 칸도 함께 접는다
   });
   it('지난 대화에서도 무엇으로 좁혔는지 보인다', () => {
     expect(chat).toContain('docTags={msg.docTags}');

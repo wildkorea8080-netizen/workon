@@ -14,7 +14,7 @@ function clean(v: string | null | undefined): string {
 }
 
 export function homeGreeting(name: string | null | undefined, jobTitle: string | null | undefined): string {
-  const who = clean(name);
+  const who = clean(name).replace(/님$/, '');
   if (!who) return HOME_TITLE;
   const title = clean(jobTitle).replace(/님$/, '');
   return `${title ? `${who} ${title}` : who}님, ${HOME_TITLE}`;

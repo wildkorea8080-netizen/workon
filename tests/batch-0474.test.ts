@@ -45,7 +45,7 @@ describe('B2 대화 입력창 도구', () => {
     expect(src).toMatch(/aria-expanded=\{toolsOpen\}/);
     expect(src).toContain('chatToolChips(');
     // 문서 좁히기·기준일·지난 파일·문구·지침은 펼친 칸 안에만
-    const panel = src.slice(src.indexOf('{toolsOpen && ('), src.indexOf('{/* 도구 칸 끝 */}'));
+    const panel = src.slice(src.indexOf('id="chat-tools"'), src.indexOf('{/* 도구 칸 끝 */}'));
     for (const piece of ['<DocTagFilter', 'aria-label="적용 기준일"', '<ReusableFilePicker', '<SavedPromptPicker', '<ChatInstructionsButton']) {
       expect(panel).toContain(piece);
       expect(src.split(piece).length - 1).toBe(1);

@@ -89,6 +89,6 @@ describe('잇기', () => {
     expect(sql).toMatch(/REVOKE ALL ON public\.user_chat_instructions FROM anon/);
   });
   it('화면은 입력형 앱이 아닐 때만 단추를 둔다', () => {
-    expect(readFileSync('src/components/chat/ChatInterface.tsx', 'utf8')).toContain('{!selectedAgent.app_definition && <ChatInstructionsButton />}');
+    expect(readFileSync('src/components/chat/ChatInterface.tsx', 'utf8')).toContain('{!selectedAgent.app_definition && <ChatInstructionsButton onActiveChange={setInstructionsActive} />}');
   });
 });

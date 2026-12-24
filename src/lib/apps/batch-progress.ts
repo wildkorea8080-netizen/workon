@@ -10,8 +10,9 @@ export function batchProgress(b: { total: number; done: number; failed: number; 
   let left = total;
   const take = (v: number) => { const got = Math.min(n(v), left); left -= got; return got; };
   const done = take(b.done), failed = take(b.failed), skipped = take(b.skipped);
-  // 내림 — 셋의 합이 100을 넘지 않는다
-  const pct = (v: number) => (total ? Math.floor((v / total) * 100) : 0);
+  // 쌓인 자리로 센다 — 셋의 합이 '끝난 줄의 비율'과 같아, 다 끝나면 꼭 100이고 100을 넘지 않는다
+  const at = (v: number) => (total ? Math.floor((v * 100) / total) : 0);
   const finished = done + failed + skipped;
-  return { done: pct(done), failed: pct(failed), skipped: pct(skipped), finished, label: `${total.toLocaleString('ko-KR')}줄 중 ${finished.toLocaleString('ko-KR')}줄 끝남` };
+  const a = at(done), b2 = at(done + failed), c = at(finished);
+  return { done: a, failed: b2 - a, skipped: c - b2, finished, label: `${total.toLocaleString('ko-KR')}줄 중 ${finished.toLocaleString('ko-KR')}줄 끝남` };
 }
