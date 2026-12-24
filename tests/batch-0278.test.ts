@@ -54,7 +54,10 @@ const mocks = vi.hoisted(() => ({
   logSecurityEvent: vi.fn(async () => true),
   readDocument: vi.fn(async () => ({ status: 'reading' })),
   loadTagVocabulary: vi.fn(async () => ({ tags: ['복무', '여비'], restricted: true, updated_at: null })),
+  // (2026-12-24) 등록 전 개인정보 검사가 원본을 글로 읽는다 — 기본은 깨끗한 글
+  readOriginalText: vi.fn(async (): Promise<{ ok: true; text: string; truncated: boolean } | { ok: false; status: number; message: string }> => ({ ok: true, text: '제1조(목적)', truncated: false })),
 }));
+vi.mock('@/lib/source-original', () => ({ readOriginalText: mocks.readOriginalText }));
 vi.mock('@/lib/agent-store', () => ({ loadAgentAccess: mocks.loadAgentAccess, recordAgentEvent: mocks.recordAgentEvent, enableAgentCapability: mocks.enableAgentCapability }));
 vi.mock('@/lib/department-scope', () => ({ getVisibleDepartmentIds: mocks.getVisibleDepartmentIds }));
 vi.mock('@/lib/security-log', () => ({ logSecurityEvent: mocks.logSecurityEvent }));
@@ -249,6 +252,34 @@ describe('③ 등록', () => {
     state.insert = { error: { message: 'boom' } };
     await expect(createOrgApiDocument(ctx, body(), NOW)).rejects.toThrow(/insert/);
     expect(mocks.logSecurityEvent).not.toHaveBeenCalledWith(expect.anything(), expect.anything(), 'org_api_document_uploaded', expect.anything(), expect.anything());
+  });
+
+  // (2026-12-24) 올릴 때 개인정보 차단 — 화면 올리기와 같은 규칙
+  it('개인정보가 든 문서는 등록하지 않는다 — 원본을 지우고 422 personal_info, 기록에 번호가 없다', async () => {
+    mocks.readOriginalText.mockResolvedValueOnce({ ok: true, text: '홍길동 900101-1234567\n010-1111-2222', truncated: false });
+    const out = await createOrgApiDocument(ctx, body(), NOW);
+    expect(out).toEqual({ status: 422, message: '주민등록번호 꼴 1곳이 있어 올리지 않았습니다. 개인정보를 지우거나 가린 뒤 다시 올려 주세요.', code: 'personal_info' });
+    expect(state.inserted).toHaveLength(0);
+    expect(state.removed).toEqual([[path()]]);
+    expect(mocks.readDocument).not.toHaveBeenCalled();
+    const call = mocks.logSecurityEvent.mock.calls.find((c: unknown[]) => c[2] === 'file_upload_blocked') as unknown[] | undefined;
+    expect(call?.[3]).toEqual({ reason: 'personal_info', where: 'org_api', filename: '복무규정.pdf', findings: [{ kind: 'resident_number', count: 1 }], via: 'org_api', key_id: 'k1' });
+    expect(call?.[4]).toBe('high');
+    expect(JSON.stringify(call)).not.toContain('900101');
+  });
+  it('검사를 지금 못 하면 등록하지 않고 503 — 원본은 남긴다', async () => {
+    mocks.readOriginalText.mockResolvedValueOnce({ ok: false, status: 503, message: 'x' });
+    expect(await createOrgApiDocument(ctx, body(), NOW)).toEqual({ status: 503, message: '개인정보 검사를 지금 하지 못했습니다. 잠시 뒤 다시 올려 주세요.' });
+    expect(state.inserted).toHaveLength(0);
+    expect(state.removed).toEqual([]);
+  });
+  it('글을 읽을 수 없는 파일(스캔 PDF)은 받고 검사 못 함으로 적는다, 읽었으면 passed', async () => {
+    mocks.readOriginalText.mockResolvedValueOnce({ ok: false, status: 422, message: '스캔본' });
+    expect(await createOrgApiDocument(ctx, body(), NOW)).toHaveProperty('data');
+    expect((state.inserted[0] as { metadata: unknown }).metadata).toEqual({ pii_check: 'skipped' });
+    state.inserted = [];
+    expect(await createOrgApiDocument(ctx, body(), NOW)).toHaveProperty('data');
+    expect((state.inserted[0] as { metadata: unknown }).metadata).toEqual({ pii_check: 'passed' });
   });
 });
 

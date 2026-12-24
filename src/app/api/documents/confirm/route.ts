@@ -16,8 +16,11 @@ import {
   parseDocumentStoragePath,
 } from '@/lib/document-upload';
 import { parseEffectiveFrom, replaceTargetError } from '@/lib/document-editions';
+import { PII_CHECK_UNAVAILABLE_MESSAGE, checkOriginalForPii, logPiiBlock } from '@/lib/pii-upload-check';
 
 export const dynamic = 'force-dynamic';
+// 개인정보 검사가 원본(20MB까지)을 글로 읽는다 — 첨부 확인(/api/attachments)과 같은 값
+export const maxDuration = 300;
 
 function jsonError(message: string, status: number) {
   return NextResponse.json({ ok: false, error: { message } }, { status });
@@ -145,6 +148,16 @@ export async function POST(request: NextRequest) {
       return jsonError('올린 파일과 파일 이름의 형식이 다릅니다. 다시 올려 주세요.', 400);
     }
 
+    // ── 개인정보 검사(2026-12-24): 행을 만들기 전에 원본을 글로 읽어 본다. 걸리면 원본을 지우고 문서 읽기 서비스로 보내지 않는다 ──
+    const pii = await checkOriginalForPii(storagePath, fileName);
+    if (pii.verdict === 'blocked') {
+      await logPiiBlock({ departmentId: actor.departmentId, userId: actor.userId, where: 'document', fileName, findings: pii.findings });
+      await discardObject(storagePath);
+      return jsonError(pii.message, 422);
+    }
+    // 저장소 장애로 검사하지 못한 파일은 통과시키지 않는다 — 원본은 남겨 다시 확인할 수 있게
+    if (pii.verdict === 'unavailable') return jsonError(PII_CHECK_UNAVAILABLE_MESSAGE, 503);
+
     // ── 대상 비서 다시 검사(발급 뒤 권한·개수가 바뀌었을 수 있다). 객체는 남겨 다시 확인할 수 있게 한다 ──
     const targets = await checkUploadTargets(body.agent_ids, actor);
     if (!targets.ok) return jsonError(targets.message, targets.status);
@@ -181,6 +194,7 @@ export async function POST(request: NextRequest) {
       title: title || fileName,
       visibility: body.visibility === 'department' ? 'department' : 'organization',
       now: new Date(now),
+      piiCheck: pii.verdict,
     }).map((row) => ({ ...row, replaces_id: replacesId, effective_from: effectiveFrom }));
 
     const { data: inserted, error: insertError } = await supabaseAdmin.from('documents').insert(rows).select('id');

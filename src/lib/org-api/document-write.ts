@@ -29,8 +29,9 @@ import { loadTagVocabulary } from '@/lib/document-tag-vocabulary';
 import { readDocument } from '@/lib/document-reading';
 import { docStatusOf, parseDocCreate, parseDocUploadUrl, writableAgent, type OrgApiDocStatus } from './spec';
 import type { OrgApiContext } from './keys';
+import { PII_CHECK_UNAVAILABLE_MESSAGE, checkOriginalForPii, logPiiBlock } from '@/lib/pii-upload-check';
 
-type Out = { data: unknown } | { status: number; message: string };
+type Out = { data: unknown } | { status: number; message: string; code?: string };
 
 export const ORG_API_AGENT_NOT_FOUND = '비서를 찾을 수 없습니다 — 이 기관의 공식·부서 비서 id인지 확인해 주세요(나만의 비서에는 올릴 수 없습니다).';
 export const ORG_API_SCOPE_UNREAD = '키를 만든 관리자의 범위를 지금 확인하지 못했습니다. 잠시 뒤 다시 호출해 주세요.';
@@ -182,6 +183,18 @@ export async function createOrgApiDocument(ctx: OrgApiContext, raw: unknown, now
     return { status: 400, message: '올린 파일과 fileName의 형식(확장자)이 다릅니다. 올리기 주소부터 다시 받아 주세요.' };
   }
 
+  // ── 개인정보 검사(2026-12-24): 화면 올리기와 같은 규칙 — 걸리면 원본을 지우고 등록하지 않는다 ──
+  const pii = await checkOriginalForPii(input.path, input.fileName);
+  if (pii.verdict === 'blocked') {
+    await logPiiBlock({
+      departmentId: ctx.creatorDepartmentId, userId: ctx.creatorId, where: 'org_api', fileName: input.fileName, findings: pii.findings,
+      extra: { via: 'org_api', key_id: ctx.keyId },
+    });
+    await discard(input.path);
+    return { status: 422, message: pii.message, code: 'personal_info' };
+  }
+  if (pii.verdict === 'unavailable') return { status: 503, message: PII_CHECK_UNAVAILABLE_MESSAGE };
+
   // ── 비서·권한·개수(주소를 받은 뒤 바뀌었을 수 있다 — 원본은 남겨 다시 등록할 수 있게) ──
   const actor = await creatorActor(ctx);
   if (!actor) return { status: 503, message: ORG_API_SCOPE_UNREAD };
@@ -232,6 +245,7 @@ export async function createOrgApiDocument(ctx: OrgApiContext, raw: unknown, now
     title: input.title ?? input.fileName,
     visibility: input.visibility,
     now: new Date(nowMs),
+    piiCheck: pii.verdict,
   }).map((row) => ({ ...row, replaces_id: input.replacesId, effective_from: effectiveFrom, tags }));
   const { error: insertError } = await supabaseAdmin.from('documents').insert(rows);
   if (insertError) throw new Error(`documents(insert): ${insertError.message}`);

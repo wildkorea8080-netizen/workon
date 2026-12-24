@@ -263,6 +263,8 @@ export function buildNewDocumentRows(input: {
   title: string;
   visibility: 'organization' | 'department';
   now: Date;
+  /** 개인정보 검사 결과(2026-12-24) — 검사함 'passed'·글을 읽지 못해 못 함 'skipped'. 없으면 metadata를 비운다 */
+  piiCheck?: 'passed' | 'skipped';
 }): Record<string, unknown>[] {
   if (input.ids.length !== input.agentIds.length) throw new Error('문서 id와 비서 수가 다릅니다');
   return input.agentIds.map((agentId, i) => {
@@ -281,7 +283,7 @@ export function buildNewDocumentRows(input: {
       file_type: input.fileType,
       title: input.title,
       summary: null,
-      metadata: {},
+      metadata: input.piiCheck ? { pii_check: input.piiCheck } : {},
       embedding: null,
       noda_filename: nodaFilename(id, input.fileName),
       ...startReadingFields(input.now),
