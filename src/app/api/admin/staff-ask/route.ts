@@ -3,7 +3,7 @@ import { getServerAuthSession, isAdminSession } from '@/lib/auth';
 import { actorScopeOr503 } from '@/lib/actor-scope-response';
 import { readJsonObject, BAD_BODY_MESSAGE } from '@/lib/request-body';
 import { logSecurityEvent } from '@/lib/security-log';
-import { loadStaffAdmin, readRegulationOnly, saveStaffSettings, staffAdminDeps } from '@/lib/staff-ask/admin';
+import { loadStaffAdmin, readStaffOrgOptions, saveStaffSettings, staffAdminDeps } from '@/lib/staff-ask/admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,8 +25,8 @@ export async function GET() {
   if (!actor?.organizationId) return jsonError('소속 기관을 확인할 수 없습니다.', 403);
   if (!actor.managesWholeOrganization) return jsonError(WHOLE_ONLY, 403);
   try {
-    const regulationOnly = await readRegulationOnly(actor.organizationId);
-    const view = await loadStaffAdmin(actor.organizationId, staffAdminDeps(), { regulationOnly });
+    const orgOptions = await readStaffOrgOptions(actor.organizationId);
+    const view = await loadStaffAdmin(actor.organizationId, staffAdminDeps(), orgOptions);
     return NextResponse.json({ ok: true, data: { ...view, canManage: !session.user.isImpersonating } });
   } catch {
     return jsonError(UNREAD, 503);
@@ -45,8 +45,8 @@ export async function PUT(request: NextRequest) {
   if (!body) return jsonError(BAD_BODY_MESSAGE, 400);
   let r;
   try {
-    const regulationOnly = await readRegulationOnly(actor.organizationId);
-    r = await saveStaffSettings(actor.organizationId, body, staffAdminDeps(), { regulationOnly });
+    const orgOptions = await readStaffOrgOptions(actor.organizationId);
+    r = await saveStaffSettings(actor.organizationId, body, staffAdminDeps(), orgOptions);
   } catch {
     return jsonError('직원 바로 묻기 설정을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 503);
   }

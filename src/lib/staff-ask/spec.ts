@@ -7,6 +7,21 @@ export const STAFF_ASK_ANSWER_MAX_TOKENS = 2400;
 export const STAFF_ASK_AGENTS_MAX = 10;
 export const STAFF_ASK_DAILY_CAP = { min: 1, max: 20000, default: 1000 } as const;
 export const STAFF_ASK_LOG_DAYS = 30;
+
+/**
+ * 실제로 거는 하루 상한(0146) — 기관 관리자가 정한 값과 운영자가 정한 최댓값 중 작은 값.
+ * 최댓값이 없거나(정하지 않음) 꼴이 틀리면 관리자가 정한 값 그대로
+ */
+export function effectiveDailyCap(dailyCap: number, capMax: number | null | undefined): number {
+  return typeof capMax === 'number' && Number.isInteger(capMax) && capMax >= STAFF_ASK_DAILY_CAP.min ? Math.min(dailyCap, capMax) : dailyCap;
+}
+
+/** 운영자가 정하는 최댓값 읽기 — null(제한 없음) 또는 1~20,000 정수 */
+export function parseStaffCapMax(v: unknown): { ok: true; value: number | null } | { ok: false; message: string } {
+  if (v === null) return { ok: true, value: null };
+  if (typeof v === 'number' && Number.isInteger(v) && v >= STAFF_ASK_DAILY_CAP.min && v <= STAFF_ASK_DAILY_CAP.max) return { ok: true, value: v };
+  return { ok: false, message: `하루 질문 상한의 최댓값은 ${STAFF_ASK_DAILY_CAP.min}~${STAFF_ASK_DAILY_CAP.max.toLocaleString('ko-KR')} 사이의 정수이거나 비워야 합니다.` };
+}
 /** 열쇠는 이 머리글로만 받는다 — 주소 경로·쿼리에 싣지 않는다(조각 `#k=`에서 화면이 읽어 보냄) */
 export const STAFF_KEY_HEADER = 'x-staff-key';
 export const STAFF_ASK_DEFAULT_AGENT_NAME = '기관 규정 안내 비서';

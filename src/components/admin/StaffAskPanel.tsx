@@ -7,7 +7,7 @@ import { useInFlight } from '@/lib/use-in-flight';
 import { REGULATION_ONLY_NO_AGENT, STAFF_ASK_AGENTS_MAX, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, staffAskDocsWarning, staffRecentNote, type StaffRecent } from '@/lib/staff-ask/spec';
 
 type Loaded = {
-  enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number; defaultMissing: boolean;
+  enabled: boolean; reason: string | null; dailyCap: number; dailyCapMax: number; agentIds: string[]; hasKey: boolean; todayCount: number; defaultMissing: boolean;
   choices: { id: string; name: string; description: string | null; docs: { ready: number; reading: number; failed: number } | null }[]; canManage: boolean;
   recent: StaffRecent | null;
   /** '규정 비서 전용' 기관 — 비서 자동·사유 없음·링크 만들면 켜짐(2026-12-16) */
@@ -173,8 +173,8 @@ export default function StaffAskPanel() {
             </label>
           )}
           <label className="block text-slate-600">기관 전체 하루 질문 수
-            <input type="number" min={STAFF_ASK_DAILY_CAP.min} max={STAFF_ASK_DAILY_CAP.max} value={dailyCap} onChange={(e) => setDailyCap(Number(e.target.value))} className="ml-2 w-28 rounded-lg border border-slate-200 px-2 py-1" />
-            <span className="ml-2 text-xs text-slate-500">오늘 {loaded.todayCount.toLocaleString('ko-KR')}번 물었습니다.</span>
+            <input type="number" min={STAFF_ASK_DAILY_CAP.min} max={loaded.dailyCapMax} value={dailyCap} onChange={(e) => setDailyCap(Number(e.target.value))} className="ml-2 w-28 rounded-lg border border-slate-200 px-2 py-1" />
+            <span className="ml-2 text-xs text-slate-500">오늘 {loaded.todayCount.toLocaleString('ko-KR')}번 물었습니다.{loaded.dailyCapMax < STAFF_ASK_DAILY_CAP.max ? ` 이용 조건에 따라 ${loaded.dailyCapMax.toLocaleString('ko-KR')}까지 정할 수 있습니다.` : ''}</span>
           </label>
           <p className="text-xs text-slate-500">직원 질문·답 글은 서버에 남기지 않습니다(대화는 직원 PC 브라우저에만). 사용량은 기관 예산에 잡힙니다.</p>
           {enabled && loaded.choices.some((c) => agentIds.includes(c.id) && staffAskDocsWarning(c.docs)) && (

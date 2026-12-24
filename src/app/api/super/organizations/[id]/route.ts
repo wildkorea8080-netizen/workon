@@ -5,6 +5,7 @@ import { seatDeps } from '@/lib/user-seats';
 import { countedAgents } from '@/lib/agent-seats';
 import { kstMonthStart } from '@/lib/kst-time';
 import { writeAuditRow } from '@/lib/audit-write';
+import { parseStaffCapMax } from '@/lib/staff-ask/spec';
 import { contractToRestore, reportContractSync, type ContractLite } from '@/lib/contract-sync';
 import { dbErrorText } from '@/lib/db-error-text';
 import { PLANS } from '@/lib/plans';
@@ -23,7 +24,10 @@ export async function PATCH(
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return NextResponse.json({ ok: false, error: '요청 형식이 올바르지 않습니다.' }, { status: 400 });
-    const { status, plan, notes, monthly_token_limit, regulation_only } = body as Record<string, unknown>;
+    const { status, plan, notes, monthly_token_limit, regulation_only, staff_ask_cap_max } = body as Record<string, unknown>;
+    // 직원 바로 묻기 하루 상한의 최댓값(0146, 2026-12-24) — 요금 구간에 맞춰 운영자만 정한다. null이면 제한 없음
+    const capMax = staff_ask_cap_max === undefined ? undefined : parseStaffCapMax(staff_ask_cap_max);
+    if (capMax && !capMax.ok) return NextResponse.json({ ok: false, error: capMax.message }, { status: 400 });
     // 규정 비서 전용(0144, 2026-12-16) — 참·거짓만
     if (regulation_only !== undefined && typeof regulation_only !== 'boolean')
       return NextResponse.json({ ok: false, error: '규정 비서 전용 값은 참·거짓이어야 합니다.' }, { status: 400 });
@@ -45,7 +49,7 @@ export async function PATCH(
     // 못 읽으면 503, 없으면 404(2026-11-19 — 예전 `.single()`은 읽기 오류도 '없음'으로 보았다)
     const { data: before, error: beforeError } = await supabaseAdmin
       .from('organizations')
-      .select('id, name, status, plan, monthly_token_limit, regulation_only')
+      .select('id, name, status, plan, monthly_token_limit, regulation_only, staff_ask_cap_max')
       .eq('id', id)
       .maybeSingle();
 
@@ -62,6 +66,7 @@ export async function PATCH(
     if (notes   !== undefined) updateData.notes  = typeof notes === 'string' && notes.trim() ? notes : null;
     if (tokenLimit !== undefined) updateData.monthly_token_limit = tokenLimit;
     if (regulation_only !== undefined) updateData.regulation_only = regulation_only;
+    if (capMax?.ok) updateData.staff_ask_cap_max = capMax.value;
 
     const { data: updated, error } = await supabaseAdmin
       .from('organizations')

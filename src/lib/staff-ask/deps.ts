@@ -30,7 +30,7 @@ export function staffAskDeps(): StaffAskDeps {
       return data;
     },
     async loadOrg(orgId) {
-      const { data, error } = await supabaseAdmin.from('organizations').select('id, name, status, logo_url, theme_color, type, allowed_ips, regulation_only').eq('id', orgId).maybeSingle();
+      const { data, error } = await supabaseAdmin.from('organizations').select('id, name, status, logo_url, theme_color, type, allowed_ips, regulation_only, staff_ask_cap_max').eq('id', orgId).maybeSingle();
       if (error) throw error;
       return data;
     },

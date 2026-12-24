@@ -17,12 +17,14 @@ import { isStoppedOrgStatus } from '@/lib/org-status';
 import { streamGroundedAnswer } from '@/lib/answer-stream';
 import {
   STAFF_ASK_ANSWER_MAX_TOKENS, STAFF_ASK_CUT_NOTICE, STAFF_ASK_MESSAGES, STAFF_ASK_QUESTION_MAX,
-  isStaffAgentChoice, isStaffKey, pickAutoStaffAgents, staffAskGuide, type StaffAgentRow,
+  effectiveDailyCap, isStaffAgentChoice, isStaffKey, pickAutoStaffAgents, staffAskGuide, type StaffAgentRow,
 } from './spec';
 
 export type StaffOrg = { id: string; name: string; status: string | null; logo_url: string | null; theme_color: string | null; type: string | null; allowed_ips: string[] | null;
   /** '규정 비서 전용'(0144) — 참이면 직원 창 비서는 노출 중인 문서 찾기 비서 전부 */
-  regulation_only?: boolean | null };
+  regulation_only?: boolean | null;
+  /** 하루 질문 상한의 최댓값(0146) — 운영자가 요금 구간에 맞춰 정한다. 없으면 제한 없음 */
+  staff_ask_cap_max?: number | null };
 export type StaffSettingsRow = { organization_id: string; enabled: boolean; agent_ids: string[]; daily_cap: number };
 export type StaffAgent = StaffAgentRow & { name: string; description: string | null; department_id: string; model_id: string | null; system_prompt: string | null };
 export type StaffLogPatch = { result: 'answered' | 'no_source' | 'rejected' | 'unavailable'; input_tokens?: number; output_tokens?: number };
@@ -141,7 +143,7 @@ export async function askStaff(
   const { org, settings } = access;
   if (await deps.orgBudgetExhausted(org.id)) return reject(429, 'budget', STAFF_ASK_MESSAGES.budget);
 
-  const claim = await deps.claim(org.id, agent.id, kstDayStart(kstDay(deps.now())).toISOString(), settings.daily_cap);
+  const claim = await deps.claim(org.id, agent.id, kstDayStart(kstDay(deps.now())).toISOString(), effectiveDailyCap(settings.daily_cap, org.staff_ask_cap_max));
   if (claim.status !== 'ok' || !claim.id) return reject(429, 'capped', STAFF_ASK_MESSAGES.capped);
   const logId = claim.id;
   const finish = (patch: StaffLogPatch) => deps.finishLog(logId, patch);

@@ -7,7 +7,7 @@ import { kstDay, kstDayStart } from '@/lib/kst-time';
 import { pagedRows } from '@/lib/paged-select';
 import {
   REGULATION_ONLY_ENABLE_REASON, REGULATION_ONLY_NO_AGENT, STAFF_ASK_DAILY_CAP, STAFF_ASK_DEFAULT_AGENT_NAME, STAFF_ASK_LOG_DAYS,
-  isStaffAgentChoice, parseStaffSettings, pickAutoStaffAgents, type StaffRecent,
+  effectiveDailyCap, isStaffAgentChoice, parseStaffSettings, pickAutoStaffAgents, type StaffRecent,
 } from './spec';
 import { staffKeyHash, type StaffAgent } from './service';
 import { loadOrgOfficialAgents } from './deps';
@@ -37,6 +37,8 @@ export type StaffDocCounts = { ready: number; reading: number; failed: number };
 
 export type StaffAdminView = {
   enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number;
+  /** 하루 상한으로 고를 수 있는 가장 큰 값(0146) — 운영자가 정한 최댓값, 없으면 20,000. dailyCap은 지금 실제로 걸리는 값(둘 중 작은 값) */
+  dailyCapMax: number;
   /** 처음인데 '기관 규정 안내 비서'가 없다 — 기본 비서·앱 세트에서 깔라고 안내 */
   defaultMissing: boolean;
   /** docs — 못 읽었으면 null(화면은 '확인 못 함' — 0으로 보이지 않게) */
@@ -48,7 +50,7 @@ export type StaffAdminView = {
 };
 
 /** 라우트가 기관 값으로 넘긴다 — 규정 비서 전용 기관은 직원 창을 단순하게(2026-12-16) */
-export type StaffAdminOptions = { regulationOnly?: boolean };
+export type StaffAdminOptions = { regulationOnly?: boolean; capMax?: number | null };
 
 /** 답하는 중으로 남은 줄을 '끝까지 보내지 못함'으로 볼 때까지 */
 const STUCK_AFTER_MS = 10 * 60 * 1000;
@@ -78,7 +80,8 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps, opts: 
   return {
     enabled: row?.enabled === true,
     reason: row?.enabled_reason ?? null,
-    dailyCap: row?.daily_cap ?? STAFF_ASK_DAILY_CAP.default,
+    dailyCap: effectiveDailyCap(row?.daily_cap ?? STAFF_ASK_DAILY_CAP.default, opts.capMax),
+    dailyCapMax: effectiveDailyCap(STAFF_ASK_DAILY_CAP.max, opts.capMax),
     // 골라 둔 비서가 그 사이 고를 수 없게 됐으면(지움·끔·문서 찾기 끔) 빼고 보인다 — 화면에 체크 칸이 없어 뺄 수도 없다
     agentIds: opts.regulationOnly
       ? pickAutoStaffAgents(choices, orgId).map((a) => a.id)
@@ -123,6 +126,11 @@ export async function saveStaffSettings(orgId: string, raw: Record<string, unkno
   const parsed = parseStaffSettings(body);
   if (!parsed.ok) return { ok: false, status: 400, message: parsed.message };
   const v = parsed.value;
+  // 운영자가 정한 최댓값(0146)을 넘겨 저장하지 않는다 — 요금 구간의 하루 상한
+  const capMax = effectiveDailyCap(STAFF_ASK_DAILY_CAP.max, opts.capMax);
+  if (v.dailyCap > capMax) {
+    return { ok: false, status: 400, message: `하루 질문 수는 이 기관의 이용 조건에 따라 ${capMax.toLocaleString('ko-KR')}까지 정할 수 있습니다. 더 필요하면 서비스 운영자에게 문의해 주세요.` };
+  }
   if (v.agentIds.some((id) => !allowed.has(id))) return { ok: false, status: 400, message: '직원 창에 둘 수 없는 비서가 들어 있습니다(기관 전체 공개·켜짐·문서 찾기가 켜진 공식 비서만).' };
   if (v.enabled && !row?.key_hash) return { ok: false, status: 409, message: '먼저 링크를 만들어 주세요.' };
   const wasEnabled = row?.enabled === true;
@@ -159,6 +167,13 @@ export async function issueStaffKey(orgId: string, deps: StaffAdminDeps, opts: S
   }
   await deps.upsert(next);
   return { key, replaced: !!row?.key_hash, enabled: next.enabled };
+}
+
+/** 설정 보기·저장에 넘길 기관 값 — 규정 비서 전용(0144)·하루 상한의 최댓값(0146). 못 읽으면 던진다(라우트가 503) */
+export async function readStaffOrgOptions(orgId: string): Promise<{ regulationOnly: boolean; capMax: number | null }> {
+  const { data, error } = await supabaseAdmin.from('organizations').select('regulation_only, staff_ask_cap_max').eq('id', orgId).maybeSingle();
+  if (error) throw error;
+  return { regulationOnly: data?.regulation_only === true, capMax: typeof data?.staff_ask_cap_max === 'number' ? data.staff_ask_cap_max : null };
 }
 
 /** 이 기관이 '규정 비서 전용'(0144)인가 — 라우트가 읽어 넘긴다. 못 읽으면 던진다(라우트가 503) */

@@ -206,6 +206,47 @@ function RegulationOnlyCard({ org, onRefresh, onToast }: { org: any; onRefresh: 
   );
 }
 
+/**
+ * 직원 바로 묻기 하루 질문 상한의 최댓값(0146, 2026-12-24) — 규정 비서 요금 구간(100·200·400회)에 맞춰 운영자가 정한다.
+ * 기관 관리자는 이 값 안에서만 하루 상한을 바꾸고, 질문할 때도 둘 중 작은 값으로 센다. 비우면 제한 없음(20,000까지)
+ */
+function StaffCapMaxCard({ org, onRefresh, onToast }: { org: any; onRefresh: () => void; onToast: (m: string) => void }) {
+  const saved: number | null = typeof org.staff_ask_cap_max === 'number' ? org.staff_ask_cap_max : null;
+  const [text, setText] = useState(saved === null ? '' : String(saved));
+  const [saving, setSaving] = useState(false);
+  const save = async (value: number | null) => {
+    if (saving) return;
+    setSaving(true);
+    const r = await requestJson(`/api/super/organizations/${org.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ staff_ask_cap_max: value }),
+    });
+    setSaving(false);
+    if (!r.ok) { onToast(serverErrorText(r.body, '하루 질문 상한의 최댓값을 바꾸지 못했습니다.')); return; }
+    if (value === null) setText('');
+    onToast(value === null ? '최댓값을 없앴습니다 — 기관 관리자가 20,000까지 정할 수 있습니다.' : `하루 질문 상한의 최댓값을 ${value.toLocaleString('ko-KR')}회로 정했습니다 — 다음 질문부터 걸립니다.`);
+    onRefresh();
+  };
+  const typed = text.trim() === '' ? null : Number(text);
+  const valid = typed === null || (Number.isInteger(typed) && typed >= 1 && typed <= 20000);
+  return (
+    <div className="bg-[#1E293B] border border-slate-700/50 rounded-2xl p-6 space-y-3">
+      <h3 className="text-sm font-bold text-white">규정 비서 하루 질문 상한의 최댓값 <span className="ml-2 rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">{saved === null ? '제한 없음' : `${saved.toLocaleString('ko-KR')}회`}</span></h3>
+      <p className="text-xs text-slate-400">요금 구간에 맞춰 정합니다(50명 이하 100회 · 51~150명 200회 · 151~300명 400회). 기관 관리자는 이 값 안에서만 하루 상한을 바꿀 수 있고, 이미 더 크게 정해 둔 기관도 다음 질문부터 이 값으로 셉니다.</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="number" min={1} max={20000} value={text} onChange={(e) => setText(e.target.value)} placeholder="비우면 제한 없음"
+          className="w-40 rounded-lg border border-slate-600 bg-[#0F172A] px-3 py-2 text-sm text-white" />
+        <button onClick={() => void save(typed)} disabled={saving || !valid || typed === saved}
+          className="px-4 py-2 bg-[#7C3AED]/20 hover:bg-[#7C3AED]/40 disabled:opacity-40 text-violet-300 text-xs font-semibold rounded-lg transition-colors">
+          {saving ? '저장 중…' : '저장'}
+        </button>
+        {saved !== null && <button onClick={() => void save(null)} disabled={saving} className="text-xs text-slate-400 underline disabled:opacity-40">최댓값 없애기</button>}
+        {!valid && <span className="text-xs text-red-400">1~20,000 사이의 정수로 적어 주세요.</span>}
+      </div>
+    </div>
+  );
+}
+
 function OverviewTab({ org, onRefresh, onToast, onSuspend }: { org: any; onRefresh: () => void; onToast: (m: string) => void; onSuspend: () => void }) {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deleteInput, setDeleteInput]         = useState('');
@@ -347,6 +388,7 @@ function OverviewTab({ org, onRefresh, onToast, onSuspend }: { org: any; onRefre
       </div>
 
       <RegulationOnlyCard org={org} onRefresh={onRefresh} onToast={onToast} />
+      <StaffCapMaxCard org={org} onRefresh={onRefresh} onToast={onToast} />
 
       {/* 위험 구역 */}
       <div className="bg-red-950/20 border border-red-900/30 rounded-2xl p-6 space-y-3">

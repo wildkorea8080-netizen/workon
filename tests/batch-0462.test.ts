@@ -141,7 +141,7 @@ describe('잇기', () => {
   it('운영 이음매가 regulation_only를 읽고, 라우트가 기관 값을 넘긴다', () => {
     expect(readFileSync('src/lib/staff-ask/deps.ts', 'utf8')).toMatch(/regulation_only/);
     for (const f of ['src/app/api/admin/staff-ask/route.ts', 'src/app/api/admin/staff-ask/key/route.ts']) {
-      expect(readFileSync(f, 'utf8')).toMatch(/readRegulationOnly\(/);
+      expect(readFileSync(f, 'utf8')).toMatch(/readRegulationOnly\(|readStaffOrgOptions\(/); // 0146부터 설정 라우트는 하루 상한의 최댓값도 함께 읽는다
     }
   });
 });
