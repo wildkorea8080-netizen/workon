@@ -14,6 +14,7 @@ import { orgSignInPath } from '@/lib/org-slug';
 import { PLANS } from '@/lib/plans';
 import { orgStatusLabel, orgSuspendConfirmText, requestOrgStatusChange } from '@/lib/org-status';
 import { emptyListText, fetchOkJson, requestJson, serverErrorText } from '@/lib/ok-json';
+import { capMaxInput } from '@/lib/staff-ask/spec';
 import { lockUntilLabel } from '@/lib/sign-in-lock-spec';
 
 type Tab = 'overview' | 'users' | 'usage' | 'apikeys' | 'contracts';
@@ -227,21 +228,20 @@ function StaffCapMaxCard({ org, onRefresh, onToast }: { org: any; onRefresh: () 
     onToast(value === null ? '최댓값을 없앴습니다 — 기관 관리자가 20,000까지 정할 수 있습니다.' : `하루 질문 상한의 최댓값을 ${value.toLocaleString('ko-KR')}회로 정했습니다 — 다음 질문부터 걸립니다.`);
     onRefresh();
   };
-  const typed = text.trim() === '' ? null : Number(text);
-  const valid = typed === null || (Number.isInteger(typed) && typed >= 1 && typed <= 20000);
+  const input = capMaxInput(text, saved);
   return (
     <div className="bg-[#1E293B] border border-slate-700/50 rounded-2xl p-6 space-y-3">
       <h3 className="text-sm font-bold text-white">규정 비서 하루 질문 상한의 최댓값 <span className="ml-2 rounded-full bg-slate-700 px-2 py-0.5 text-xs text-slate-300">{saved === null ? '제한 없음' : `${saved.toLocaleString('ko-KR')}회`}</span></h3>
       <p className="text-xs text-slate-400">요금 구간에 맞춰 정합니다(50명 이하 100회 · 51~150명 200회 · 151~300명 400회). 기관 관리자는 이 값 안에서만 하루 상한을 바꿀 수 있고, 이미 더 크게 정해 둔 기관도 다음 질문부터 이 값으로 셉니다.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <input type="number" min={1} max={20000} value={text} onChange={(e) => setText(e.target.value)} placeholder="비우면 제한 없음"
+        <input type="number" min={1} max={20000} value={text} onChange={(e) => setText(e.target.value)} placeholder="예: 100"
           className="w-40 rounded-lg border border-slate-600 bg-[#0F172A] px-3 py-2 text-sm text-white" />
-        <button onClick={() => void save(typed)} disabled={saving || !valid || typed === saved}
+        <button onClick={() => { if (input.canSave) void save(input.value); }} disabled={saving || !input.canSave}
           className="px-4 py-2 bg-[#7C3AED]/20 hover:bg-[#7C3AED]/40 disabled:opacity-40 text-violet-300 text-xs font-semibold rounded-lg transition-colors">
           {saving ? '저장 중…' : '저장'}
         </button>
         {saved !== null && <button onClick={() => void save(null)} disabled={saving} className="text-xs text-slate-400 underline disabled:opacity-40">최댓값 없애기</button>}
-        {!valid && <span className="text-xs text-red-400">1~20,000 사이의 정수로 적어 주세요.</span>}
+        {input.invalid && <span className="text-xs text-red-400">1~20,000 사이의 정수로 적어 주세요.</span>}
       </div>
     </div>
   );

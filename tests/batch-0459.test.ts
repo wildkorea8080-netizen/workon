@@ -106,7 +106,7 @@ describe('슈퍼관리자 스위치·마이그레이션', () => {
     const src = readFileSync('src/app/api/super/organizations/[id]/route.ts', 'utf8');
     expect(src).toContain("typeof regulation_only !== 'boolean'");
     expect(src).toContain('updateData.regulation_only = regulation_only');
-    expect(src).toContain("monthly_token_limit, regulation_only')");
+    expect(src).toMatch(/\.select\('[^']*monthly_token_limit, regulation_only[^']*'\)/); // 0146이 칸을 하나 더 읽는다
     const page = readFileSync('src/app/super/organizations/[id]/page.tsx', 'utf8');
     expect(page).toContain('JSON.stringify({ regulation_only: !on })');
   });

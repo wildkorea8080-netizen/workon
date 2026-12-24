@@ -174,7 +174,7 @@ export default function StaffAskPanel() {
           )}
           <label className="block text-slate-600">기관 전체 하루 질문 수
             <input type="number" min={STAFF_ASK_DAILY_CAP.min} max={loaded.dailyCapMax} value={dailyCap} onChange={(e) => setDailyCap(Number(e.target.value))} className="ml-2 w-28 rounded-lg border border-slate-200 px-2 py-1" />
-            <span className="ml-2 text-xs text-slate-500">오늘 {loaded.todayCount.toLocaleString('ko-KR')}번 물었습니다.{loaded.dailyCapMax < STAFF_ASK_DAILY_CAP.max ? ` 이용 조건에 따라 ${loaded.dailyCapMax.toLocaleString('ko-KR')}까지 정할 수 있습니다.` : ''}</span>
+            <span className="ml-2 text-xs text-slate-500">오늘 {loaded.todayCount.toLocaleString('ko-KR')}번 물었습니다.{loaded.dailyCapMax < STAFF_ASK_DAILY_CAP.max ? ` 이용 조건에 따라 ${loaded.dailyCapMax.toLocaleString('ko-KR')}까지 정할 수 있습니다.` : ''}{dailyCap > loaded.dailyCapMax ? ` 지금은 하루 ${loaded.dailyCapMax.toLocaleString('ko-KR')}번까지만 받습니다.` : ''}</span>
           </label>
           <p className="text-xs text-slate-500">직원 질문·답 글은 서버에 남기지 않습니다(대화는 직원 PC 브라우저에만). 사용량은 기관 예산에 잡힙니다.</p>
           {enabled && loaded.choices.some((c) => agentIds.includes(c.id) && staffAskDocsWarning(c.docs)) && (

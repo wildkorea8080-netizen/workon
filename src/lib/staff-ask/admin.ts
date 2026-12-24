@@ -37,7 +37,7 @@ export type StaffDocCounts = { ready: number; reading: number; failed: number };
 
 export type StaffAdminView = {
   enabled: boolean; reason: string | null; dailyCap: number; agentIds: string[]; hasKey: boolean; todayCount: number;
-  /** 하루 상한으로 고를 수 있는 가장 큰 값(0146) — 운영자가 정한 최댓값, 없으면 20,000. dailyCap은 지금 실제로 걸리는 값(둘 중 작은 값) */
+  /** 하루 상한으로 고를 수 있는 가장 큰 값(0146) — 운영자가 정한 최댓값, 없으면 20,000. dailyCap은 기관이 정한 값 그대로다(실제로 세는 값은 둘 중 작은 값 — 작은 값으로 바꿔 보이면 화면이 다시 저장할 때 정한 값을 덮는다) */
   dailyCapMax: number;
   /** 처음인데 '기관 규정 안내 비서'가 없다 — 기본 비서·앱 세트에서 깔라고 안내 */
   defaultMissing: boolean;
@@ -80,7 +80,7 @@ export async function loadStaffAdmin(orgId: string, deps: StaffAdminDeps, opts: 
   return {
     enabled: row?.enabled === true,
     reason: row?.enabled_reason ?? null,
-    dailyCap: effectiveDailyCap(row?.daily_cap ?? STAFF_ASK_DAILY_CAP.default, opts.capMax),
+    dailyCap: row?.daily_cap ?? STAFF_ASK_DAILY_CAP.default,
     dailyCapMax: effectiveDailyCap(STAFF_ASK_DAILY_CAP.max, opts.capMax),
     // 골라 둔 비서가 그 사이 고를 수 없게 됐으면(지움·끔·문서 찾기 끔) 빼고 보인다 — 화면에 체크 칸이 없어 뺄 수도 없다
     agentIds: opts.regulationOnly
@@ -128,7 +128,8 @@ export async function saveStaffSettings(orgId: string, raw: Record<string, unkno
   const v = parsed.value;
   // 운영자가 정한 최댓값(0146)을 넘겨 저장하지 않는다 — 요금 구간의 하루 상한
   const capMax = effectiveDailyCap(STAFF_ASK_DAILY_CAP.max, opts.capMax);
-  if (v.dailyCap > capMax) {
+  // 이미 더 크게 정해 둔 값을 그대로 다시 보낸 것은 받는다(켜기·사유·비서만 바꾸는 저장이 막히지 않게 — 셀 때는 어차피 최댓값)
+  if (v.dailyCap > capMax && v.dailyCap !== row?.daily_cap) {
     return { ok: false, status: 400, message: `하루 질문 수는 이 기관의 이용 조건에 따라 ${capMax.toLocaleString('ko-KR')}까지 정할 수 있습니다. 더 필요하면 서비스 운영자에게 문의해 주세요.` };
   }
   if (v.agentIds.some((id) => !allowed.has(id))) return { ok: false, status: 400, message: '직원 창에 둘 수 없는 비서가 들어 있습니다(기관 전체 공개·켜짐·문서 찾기가 켜진 공식 비서만).' };

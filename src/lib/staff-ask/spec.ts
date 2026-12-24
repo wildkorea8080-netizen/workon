@@ -17,6 +17,18 @@ export function effectiveDailyCap(dailyCap: number, capMax: number | null | unde
 }
 
 /** 운영자가 정하는 최댓값 읽기 — null(제한 없음) 또는 1~20,000 정수 */
+/**
+ * 운영자 화면의 최댓값 칸 — 적은 글을 저장할 수 있는지. 빈 칸·읽히지 않는 글은 저장하지 않는다:
+ * 숫자 칸은 '-'·'e'를 치면 값이 빈 글이 되어, 예전 꼴이면 '저장'이 제한을 없앴다(없애기는 따로 둔 단추로만).
+ */
+export function capMaxInput(text: string, saved: number | null): { value: number | null; canSave: boolean; invalid: boolean } {
+  const t = text.trim();
+  if (t === '') return { value: null, canSave: false, invalid: false };
+  const n = Number(t);
+  if (!/^\d+$/.test(t) || !parseStaffCapMax(n).ok) return { value: null, canSave: false, invalid: true };
+  return { value: n, canSave: n !== saved, invalid: false };
+}
+
 export function parseStaffCapMax(v: unknown): { ok: true; value: number | null } | { ok: false; message: string } {
   if (v === null) return { ok: true, value: null };
   if (typeof v === 'number' && Number.isInteger(v) && v >= STAFF_ASK_DAILY_CAP.min && v <= STAFF_ASK_DAILY_CAP.max) return { ok: true, value: v };

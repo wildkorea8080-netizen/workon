@@ -2,12 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import type { LlmStreamEvent } from '@/lib/llm/types';
 
-vi.mock('@/lib/supabaseAdmin', () => ({ supabaseAdmin: {} }));
+const orgRow = vi.hoisted(() => ({ data: null as Record<string, unknown> | null, error: null as { code: string } | null, columns: '' }));
+vi.mock('@/lib/supabaseAdmin', () => ({
+  supabaseAdmin: { from: () => ({ select: (c: string) => { orgRow.columns = c; return { eq: () => ({ maybeSingle: async () => ({ data: orgRow.data, error: orgRow.error }) }) }; } }) },
+}));
 vi.mock('@/lib/logger', () => ({ logSystem: vi.fn(async () => {}) }));
 
-import { STAFF_ASK_DAILY_CAP, effectiveDailyCap, parseStaffCapMax } from '@/lib/staff-ask/spec';
+import { STAFF_ASK_DAILY_CAP, capMaxInput, effectiveDailyCap, parseStaffCapMax } from '@/lib/staff-ask/spec';
 import { askStaff, staffKeyHash, type StaffAgent, type StaffAskDeps } from '@/lib/staff-ask/service';
-import { loadStaffAdmin, saveStaffSettings, type StaffAdminDeps } from '@/lib/staff-ask/admin';
+import { loadStaffAdmin, readStaffOrgOptions, saveStaffSettings, type StaffAdminDeps } from '@/lib/staff-ask/admin';
 
 /**
  * 2026-12-24 (0146) — 규정 비서 요금은 기관 정액 + 하루 질문 상한(100·200·400회)이다. 그런데 기관 관리자가 하루 상한을
@@ -92,12 +95,62 @@ describe('관리자 설정', () => {
     expect(saved.cap).toBe(100);
     expect(await saveStaffSettings(ORG, { enabled: false, agentIds: [A1], dailyCap: 20000 }, adminDeps(50, saved), {})).toMatchObject({ ok: true });
   });
-  it('보기 — 지금 실제로 걸리는 상한과 최댓값을 함께 준다(저장된 값이 더 커도 화면은 작은 값)', async () => {
+  it('보기 — 기관이 정한 값은 그대로, 최댓값은 따로 준다(검토에서 찾음 — 작은 값으로 바꿔 보이면 다시 저장할 때 정한 값이 덮였다)', async () => {
     const view = await loadStaffAdmin(ORG, adminDeps(1000), { capMax: 100 });
-    expect(view.dailyCap).toBe(100);
+    expect(view.dailyCap).toBe(1000);
     expect(view.dailyCapMax).toBe(100);
     const free = await loadStaffAdmin(ORG, adminDeps(1000), {});
     expect([free.dailyCap, free.dailyCapMax]).toEqual([1000, 20000]);
+  });
+});
+
+describe('검토에서 찾은 것', () => {
+  const adminDeps = (dailyCap: number, saved: { cap?: number } = {}): StaffAdminDeps => ({
+    loadSettings: async () => ({ organization_id: ORG, enabled: false, enabled_at: null, enabled_reason: null, key_hash: 'a'.repeat(64), agent_ids: [A1], daily_cap: dailyCap }),
+    loadOrgAgents: async () => [agent],
+    countToday: async () => 0,
+    countResults: async () => ({ answered: 0, noSource: 0, unfinished: 0, rejected: 0, unavailable: 0 }),
+    docCounts: async () => new Map(),
+    upsert: async (r) => { saved.cap = r.daily_cap; },
+    now: () => Date.parse('2026-12-24T03:00:00Z'),
+  });
+  it('최댓값보다 크게 정해 둔 기관 — 그 값을 그대로 다시 보내면(켜기·사유·비서만 바꿈) 저장되고 정한 값이 남는다', async () => {
+    const saved: { cap?: number } = {};
+    expect(await saveStaffSettings(ORG, { enabled: false, agentIds: [A1], dailyCap: 400 }, adminDeps(400, saved), { capMax: 100 })).toMatchObject({ ok: true });
+    expect(saved.cap).toBe(400);
+  });
+  it('최댓값보다 크게 정해 둔 기관도 다른 큰 값으로는 못 바꾼다', async () => {
+    const saved: { cap?: number } = {};
+    expect(await saveStaffSettings(ORG, { enabled: false, agentIds: [A1], dailyCap: 300 }, adminDeps(400, saved), { capMax: 100 })).toMatchObject({ ok: false, status: 400 });
+    expect(saved.cap).toBeUndefined();
+  });
+  it('기관 값 읽기 — DB 칸의 최댓값을 그대로 넘긴다, 못 읽으면 던진다(제한 없음으로 열지 않음)', async () => {
+    orgRow.error = null; orgRow.data = { regulation_only: true, staff_ask_cap_max: 200 };
+    expect(await readStaffOrgOptions(ORG)).toEqual({ regulationOnly: true, capMax: 200 });
+    expect(orgRow.columns).toContain('staff_ask_cap_max');
+    orgRow.data = { regulation_only: false, staff_ask_cap_max: null };
+    expect(await readStaffOrgOptions(ORG)).toEqual({ regulationOnly: false, capMax: null });
+    orgRow.error = { code: '57014' };
+    await expect(readStaffOrgOptions(ORG)).rejects.toBeTruthy();
+    orgRow.error = null;
+  });
+  it('운영자 칸 — 빈 칸·읽히지 않는 글은 저장하지 않는다(제한이 풀리지 않게, 없애기는 따로)', () => {
+    expect(capMaxInput('', 100)).toEqual({ value: null, canSave: false, invalid: false });
+    expect(capMaxInput('  ', null)).toEqual({ value: null, canSave: false, invalid: false });
+    expect(capMaxInput('200', 100)).toEqual({ value: 200, canSave: true, invalid: false });
+    expect(capMaxInput('100', 100)).toEqual({ value: 100, canSave: false, invalid: false });
+    for (const bad of ['0', '20001', '1.5', '-3', 'abc']) expect(capMaxInput(bad, 100)).toEqual({ value: null, canSave: false, invalid: true });
+  });
+  it('화면 — 운영자 칸은 그 판정을 쓰고, 관리자 화면은 정한 값이 최댓값보다 크면 실제로 세는 값을 알린다', () => {
+    const page = readFileSync('src/app/super/organizations/[id]/page.tsx', 'utf8');
+    expect(page).toContain('capMaxInput(text, saved)');
+    const panel = readFileSync('src/components/admin/StaffAskPanel.tsx', 'utf8');
+    expect(panel).toMatch(/dailyCap > loaded\.dailyCapMax/);
+  });
+  it('운영자 PATCH — 틀린 값은 400으로 돌려보내고, 전 값을 읽어 조작 기록에 남긴다', () => {
+    const route = readFileSync('src/app/api/super/organizations/[id]/route.ts', 'utf8');
+    expect(route).toMatch(/capMax && !capMax\.ok\) return NextResponse\.json\([^)]*\{ status: 400 \}/);
+    expect(route).toMatch(/\.select\('[^']*staff_ask_cap_max[^']*'\)/);
   });
 });
 
