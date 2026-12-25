@@ -88,7 +88,8 @@ describe('로그인 (원본)', () => {
 
   it('Auth가 확인하지 못했고 해시로도 안 되면 실패로 세지 않고 AUTH_UNAVAILABLE을 던진다', () => {
     const branch = login.indexOf('} else if (authError && isAuthUnavailable(authError)) {');
-    const counted = login.indexOf("await noteSignInFailure(throttle, 'user', credentials.email, ip);");
+    // (2026-12-25) 2단계 인증의 둘째 확인도 실패를 센다 — 비밀번호가 틀린 길은 파일의 마지막 것이다
+    const counted = login.lastIndexOf("await noteSignInFailure(throttle, 'user', credentials.email, ip);");
     expect(branch).toBeGreaterThan(-1);
     // 실패로 세는 길보다 앞에서 갈라진다
     expect(branch).toBeLessThan(counted);

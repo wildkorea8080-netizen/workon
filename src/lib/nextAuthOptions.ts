@@ -14,6 +14,8 @@ import { AUTH_UNAVAILABLE, isAuthUnavailable } from '@/lib/auth-unavailable';
 import { logSystem } from '@/lib/logger';
 import { passwordLoginBlocked } from '@/lib/sso-only';
 import { SSO_ONLY } from '@/lib/org-sso-spec';
+import { otpGate, otpGateDeps } from '@/lib/otp-gate';
+import { OTP_INVALID, OTP_REQUIRED } from '@/lib/otp-spec';
 
 export const authOptions: AuthOptions = {
   providers: [
@@ -21,7 +23,9 @@ export const authOptions: AuthOptions = {
       name: 'Credentials',
       credentials: {
         email: { label: 'Email', type: 'email' },
-        password: { label: 'Password', type: 'password' }
+        password: { label: 'Password', type: 'password' },
+        // 2단계 인증(0148) — 켠 계정만 묻는다. 화면은 OTP_REQUIRED를 받은 뒤 숫자와 함께 다시 보낸다
+        otp: { label: 'OTP', type: 'text' }
       },
       async authorize(credentials, req) {
         if (!credentials?.email || !credentials?.password) {
@@ -36,6 +40,21 @@ export const authOptions: AuthOptions = {
         const record = (outcome: SignInOutcome, user?: { id: string; departmentId: string | null } | null) =>
           recordSignIn(signInRecordDeps(), { outcome, email: credentials.email, ip, userAgent: typeof uaRaw === 'string' ? uaRaw : null, user });
         // IP 잠금이면 다른 안내(2026-11-17) — 기관 관리자도 같은 주소라 풀 수 없고, 서비스 운영자만 푼다
+        // 2단계 인증(2026-12-25, 0148) — 비밀번호가 맞은 뒤, **실패 기록을 지우기 전에** 본다(지운 뒤에 보면 틀린 숫자가
+        // 세어지지 않아 6자리를 끝없이 맞춰 볼 수 있다). 숫자가 필요하다는 것은 실패가 아니고, 틀린 숫자는 로그인 실패로 센다
+        const secondFactor = async (user: { id: string; departmentId: string | null }) => {
+          const gate = await otpGate(otpGateDeps(), user.id, credentials.otp);
+          if (gate === 'pass') return;
+          if (gate === 'required') throw new Error(OTP_REQUIRED);
+          if (gate === 'invalid') {
+            await noteSignInFailure(throttle, 'user', credentials.email, ip);
+            await record('login_failed', user);
+            throw new Error(OTP_INVALID);
+          }
+          // 'unavailable' — 확인하지 못했으면 들이지 않는다(실패로 세지도 않는다)
+          await logSystem({ level: 'warning', category: 'auth', message: '로그인 확인을 하지 못했습니다(2단계 인증 정보를 읽지 못함) — 실패로 세지 않음', details: {} }).catch(() => {});
+          throw new Error(AUTH_UNAVAILABLE);
+        };
         const lock = await signInLock(throttle, 'user', credentials.email, ip);
         if (lock) {
           await record('login_locked');
@@ -58,6 +77,7 @@ export const authOptions: AuthOptions = {
             throw new Error(AUTH_UNAVAILABLE);
           }
           if (local) {
+            await secondFactor({ id: local.id, departmentId: local.departmentId ?? null });
             await noteSignInSuccess(throttle, 'user', credentials.email);
             // 기관 SSO 전용(0109) — 직원은 기관 계정으로만. 비밀번호가 맞아도 막는다(관리자는 그대로)
             if (await passwordLoginBlocked(local)) {
@@ -80,7 +100,8 @@ export const authOptions: AuthOptions = {
           }
           return local;
         }
-        // 비밀번호는 맞았다 — 실패 기록을 지운다(소속 확인은 아래에서 따로)
+        // 비밀번호는 맞았다 — 둘째 확인(2단계 인증을 켠 계정만) 뒤 실패 기록을 지운다(소속 확인은 아래에서 따로)
+        await secondFactor({ id: authData.user.id, departmentId: null });
         await noteSignInSuccess(throttle, 'user', credentials.email);
 
         // 소속·역할은 users 행만 정한다(2026-11-12, `sign-in-user.ts`) — 행이 없거나 부서가 비면 들이지 않는다.

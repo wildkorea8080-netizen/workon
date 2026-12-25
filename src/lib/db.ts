@@ -31,6 +31,8 @@ export type User = {
   is_active?: boolean | null;
   /** 그룹웨어·기관 계정으로 자동 등록한 때(0141) — 관리자 목록 응답에만 */
   sso_provisioned_at?: string | null;
+  /** 2단계 인증(0148)을 켰는가 — 사용자 관리 목록만 싣는다(키는 내보내지 않는다) */
+  otp_enabled?: boolean;
   department_id?: string;
   created_at: string;
   updated_at: string;

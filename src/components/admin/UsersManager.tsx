@@ -5,7 +5,7 @@ import type { User } from '@/lib/db';
 import CsvRegisterTab from './CsvRegisterTab';
 import { lockUntilLabel } from '@/lib/sign-in-lock-spec';
 import { USER_LIST_FILTERS, matchesUserFilter, type UserListFilter } from '@/lib/user-list-filter';
-import { actionErrorText, emptyListText, fetchOkJson } from '@/lib/ok-json';
+import { actionErrorText, emptyListText, fetchOkJson, requestJson, serverErrorText } from '@/lib/ok-json';
 
 interface Invitation {
   id: string;
@@ -217,6 +217,17 @@ export default function UsersManager() {
     } finally {
       setMovingId(null);
     }
+  };
+
+  /** 2단계 인증 풀기(0148) — 휴대폰을 잃은 직원. 풀면 비밀번호만으로 로그인한다 */
+  const handleResetOtp = async (userId: string) => {
+    if (!confirm('이 직원의 2단계 인증을 풀까요?\n풀면 비밀번호만으로 로그인하게 됩니다. 본인이 요청한 것인지 먼저 확인하세요.')) return;
+    setMovingId(userId);
+    setError(null);
+    const r = await requestJson(`/api/users/${userId}/otp`, { method: 'DELETE' });
+    if (r.ok) setUsers(prev => prev.map(u => (u.id === userId ? { ...u, otp_enabled: false } : u)));
+    else setError(serverErrorText(r.body, '2단계 인증을 풀지 못했습니다.'));
+    setMovingId(null);
   };
 
   const handleMoveDepartment = async (userId: string, departmentId: string) => {
@@ -454,6 +465,17 @@ export default function UsersManager() {
                             className="whitespace-nowrap text-xs font-medium text-slate-500 hover:text-purple-700 disabled:opacity-50"
                           >
                             {user.role === 'ADMIN' ? '관리자 해제' : '관리자로 지정'}
+                          </button>
+                        )}
+                        {user.otp_enabled && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetOtp(user.id)}
+                            disabled={movingId === user.id}
+                            title="휴대폰을 잃었거나 바꾼 직원의 2단계 인증을 풉니다(비밀번호만으로 로그인하게 됨)"
+                            className="whitespace-nowrap text-xs font-medium text-slate-500 hover:text-slate-800 disabled:opacity-50"
+                          >
+                            2단계 인증 풀기
                           </button>
                         )}
                         <button

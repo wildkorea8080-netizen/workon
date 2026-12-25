@@ -35,7 +35,7 @@ export async function GET(_request: NextRequest) {
     // 직원이 1,000명을 넘어도 목록이 잘리지 않게 쪽마다 끝까지(API 상한 1,000행, 2026-11-05)
     const { data: users, error } = await pagedRows<any>((a, b, w) => supabaseAdmin
       .from('users')
-      .select('id, email, full_name, role, created_at, department_id, monthly_budget_krw, last_sign_in_at, is_active, sso_provisioned_at, departments(id, name)', w ? { count: 'exact' } : undefined)
+      .select('id, email, full_name, role, created_at, department_id, monthly_budget_krw, last_sign_in_at, is_active, sso_provisioned_at, totp_enabled_at, departments(id, name)', w ? { count: 'exact' } : undefined)
       .in('department_id', managedDeptIds)
       .is('deleted_at', null) // 삭제(탈퇴)한 계정은 행만 남아 있다 (0047)
       .order('created_at', { ascending: false })
@@ -55,7 +55,8 @@ export async function GET(_request: NextRequest) {
     const locks = await accountLocks(lockReadDeps(), 'user', (users ?? []).map((u: any) => u.email)).catch(() => new Map<string, string>());
     const normalized = (users ?? []).map((user: any) => {
       const dept = Array.isArray(user.departments) ? user.departments[0] : user.departments;
-      return { ...user, departments: undefined, department_name: dept?.name ?? null, sign_in_locked_until: locks.get(user.email) ?? null };
+      // 2단계 인증(0148)은 켠 여부만 싣는다
+      return { ...user, totp_enabled_at: undefined, otp_enabled: Boolean(user.totp_enabled_at), departments: undefined, department_name: dept?.name ?? null, sign_in_locked_until: locks.get(user.email) ?? null };
     });
 
     // 기관의 사용자 수 상한(2026-11-17) — 관리 범위가 아니라 기관 전체의 활성 계정. 못 읽으면 null

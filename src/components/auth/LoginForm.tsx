@@ -8,6 +8,7 @@ import { DEFAULT_BRANDING, useBranding } from '@/lib/use-branding';
 import { themeStyle } from '@/lib/theme-color';
 import { ACCOUNT_DORMANT, ACCOUNT_LOCKED, DORMANT_MESSAGE, IP_LOCKED, IP_LOCKED_MESSAGE, LOCKED_MESSAGE } from '@/lib/sign-in-lock-spec';
 import { AUTH_UNAVAILABLE, AUTH_UNAVAILABLE_MESSAGE } from '@/lib/auth-unavailable';
+import { OTP_INVALID, OTP_INVALID_MESSAGE, OTP_REQUIRED, OTP_REQUIRED_MESSAGE } from '@/lib/otp-spec';
 import { SSO_ONLY, SSO_ONLY_MESSAGE, ssoErrorMessage } from '@/lib/org-sso-spec';
 
 /**
@@ -29,6 +30,9 @@ export default function LoginForm({ slug, themeColor, ssoLabel, ssoOnly = false 
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
+  // 2단계 인증(0148) — 서버가 숫자가 필요하다고 답한 뒤에만 칸을 보인다(켜지 않은 계정은 보지 않는다)
+  const [otpNeeded, setOtpNeeded] = useState(false);
+  const [otp, setOtp] = useState('');
 
   const isAdminLogin = role === 'admin';
   // 기관 전용 로그인(/signin/{slug})은 그 기관 테마 색(0067)으로 — 정하지 않은 기관과 공용 /login은 지금 남색 그대로
@@ -42,9 +46,23 @@ export default function LoginForm({ slug, themeColor, ssoLabel, ssoOnly = false 
     e.preventDefault();
     setLoading(true);
     setMessage('');
-    const res = await signIn('credentials', { redirect: false, email, password });
+    const res = await signIn('credentials', { redirect: false, email, password, ...(otpNeeded ? { otp } : {}) });
     setLoading(false);
+    if (res?.error === OTP_REQUIRED) {
+      // 비밀번호는 맞았다 — 숫자 칸을 보이고 다시 보내게 한다(실패가 아니다)
+      setOtpNeeded(true);
+      setOtp('');
+      return;
+    }
+    if (res?.error === OTP_INVALID) {
+      setOtp('');
+      setMessage(OTP_INVALID_MESSAGE);
+      return;
+    }
     if (res?.error) {
+      // 비밀번호부터 다시 — 숫자 칸을 거둔다
+      setOtpNeeded(false);
+      setOtp('');
       // 로그인 실패 잠금(2026-11-13) — 서버가 ACCOUNT_LOCKED를 던지면 잠김 안내
       // IP 잠금(2026-11-17)은 계정 잠금과 안내가 다르다 — 기관 관리자가 아니라 서비스 운영자가 푼다
       setMessage(res.error === ACCOUNT_LOCKED ? LOCKED_MESSAGE : res.error === IP_LOCKED ? IP_LOCKED_MESSAGE : res.error === ACCOUNT_DORMANT ? DORMANT_MESSAGE : res.error === AUTH_UNAVAILABLE ? AUTH_UNAVAILABLE_MESSAGE : res.error === SSO_ONLY ? SSO_ONLY_MESSAGE : '이메일 또는 비밀번호가 올바르지 않습니다.');
@@ -171,6 +189,24 @@ export default function LoginForm({ slug, themeColor, ssoLabel, ssoOnly = false 
                 className={`w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 ${c.field} transition-all`}
               />
             </div>
+
+            {otpNeeded && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1.5">인증 숫자</label>
+                <input
+                  value={otp}
+                  onChange={e => setOtp(e.target.value)}
+                  required
+                  autoFocus
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={8}
+                  placeholder="6자리 숫자"
+                  className={`w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 ${c.field} transition-all`}
+                />
+                <p className="mt-1.5 text-xs text-slate-500">{OTP_REQUIRED_MESSAGE}</p>
+              </div>
+            )}
 
             <div className="-mt-1 text-right">
               <Link href="/forgot-password" className={`text-xs text-slate-500 ${c.link} transition-colors`}>비밀번호를 잊으셨나요?</Link>

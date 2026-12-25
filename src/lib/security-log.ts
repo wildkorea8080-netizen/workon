@@ -61,6 +61,10 @@ export type SecurityEventType =
   | 'user_dormant_locked'
   | 'dormant_lock_changed'
   /** 대화 보관 기간(0147) — 설정 바꾸기 / 기간이 지나 자동으로 지움(기관마다 지운 수) */
+  /** 2단계 인증(0148) — 본인이 켬·끔 / 관리자가 풂 */
+  | 'otp_enabled'
+  | 'otp_disabled'
+  | 'otp_reset_by_admin'
   | 'conversation_retention_changed'
   | 'conversations_auto_deleted'
   /** 기관 SSO(OIDC) 설정 바꾸기 (0107) */
