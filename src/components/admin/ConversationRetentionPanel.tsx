@@ -56,7 +56,7 @@ export default function ConversationRetentionPanel() {
     const fresh = await fetchOkJson<{ data?: View }>('/api/admin/organization/conversation-retention');
     const data = fresh?.data ?? (res.body as { data?: View } | null)?.data ?? null;
     if (data) { setView(data); setChoice(data.days ? String(data.days) : 'off'); }
-    setMsg({ ok: true, text: '저장했습니다.' });
+    setMsg({ ok: true, text: data ? '저장했습니다.' : '저장했습니다. 화면을 새로 고쳐 지금 설정을 확인해 주세요.' });
   });
 
   return (
@@ -64,7 +64,7 @@ export default function ConversationRetentionPanel() {
       <h2 className="text-base font-semibold text-slate-900">대화 보관 기간</h2>
       <p className="mt-1 text-sm text-slate-500">
         켜면 마지막으로 쓴 지 정한 기간이 지난 대화를 자동으로 지웁니다 — 메시지, 그 대화에서 만든 파일, 붙인 첨부까지 지우고, 고정한 대화도 지웁니다.
-        <strong className="font-semibold text-slate-700"> 지운 대화는 되돌릴 수 없습니다.</strong> 사용 기록과 감사 기록, 자료함에 담아 둔 파일, 업무 작업은 남습니다.
+        <strong className="font-semibold text-slate-700"> 지운 대화는 되돌릴 수 없습니다.</strong> 사용 기록(토큰·금액)과 감사 기록, 자료함에 담아 둔 파일, 업무 작업은 남습니다. 지운 대화의 답변 평가와 결과 보내기 기록은 함께 지워지고, 도입 현황·앱 실행 현황의 지난 달 &lsquo;새 대화&rsquo;·&lsquo;앱 실행&rsquo; 수는 지운 만큼 줄어듭니다.
         켜거나 기간을 줄인 뒤 {RETENTION_GRACE_DAYS}일 동안은 지우지 않고, 직원의 대화 목록에 안내가 보입니다. 기관 전체 관리자만 바꿀 수 있습니다.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-3">

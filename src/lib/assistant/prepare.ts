@@ -3,6 +3,7 @@ import type { Session } from 'next-auth';
 import { parseChatDocTags } from '@/lib/chat-doc-tags';
 import { parseChatBasisDate } from '@/lib/chat-basis-date';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { logSystem } from '@/lib/logger';
 import { isStorageNotFound } from '@/lib/storage-error';
 import { ACTOR_SCOPE_UNAVAILABLE_MESSAGE, getActorScope, isActorScopeReadError } from '@/lib/actor-scope';
 import { canEditAgent, canUseAgent, AGENT_ACCESS_COLUMNS, type AgentAccessInfo } from '@/lib/agent-permissions';
@@ -327,6 +328,15 @@ export async function prepareTurn(
     if (conversationReadError) return reject(READ_FAILED_MESSAGE, 503);
     if (!existing) return reject('대화를 찾을 수 없습니다.', 404);
     conversationId = existing.id;
+    // 마지막으로 쓴 때를 지금으로(2026-12-25) — 대화 보관 기간(0147)의 지우기가 이 칸으로 '지금 쓰이는 대화'를 가린다.
+    // 질문·답 두 행은 턴이 끝날 때 저장돼, 올리지 않으면 답을 만드는 동안 오래된 대화가 지워질 수 있다. 목록의 '최근에 쓴 순'도 이 칸이다.
+    // 못 올려도 대화는 막지 않는다(운영 기록만)
+    try {
+      const touched = await supabaseAdmin.from('conversations').update({ updated_at: new Date().toISOString() }).eq('id', conversationId).eq('user_id', actor.userId);
+      if (touched?.error) await logSystem({ level: 'warning', category: 'database', message: '대화의 마지막으로 쓴 때를 올리지 못했습니다', details: { code: touched.error.code ?? 'error' } });
+    } catch {
+      // 위와 같다
+    }
     if (sentIds.length > 0) {
       const check = await checkAttachable(actor.userId, sentIds, conversationId);
       if (!check.ok) return reject(check.message, 400);

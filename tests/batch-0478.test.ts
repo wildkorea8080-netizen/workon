@@ -123,6 +123,22 @@ describe('지우기', () => {
     expect(f.deleted).toEqual(['c7', 'c6', 'c5']);
   });
 
+  it('계속 실패하는 대화가 맨 앞에 있어도 뒤의 대화를 지운다', async () => {
+    const convs = Array.from({ length: 6 }, (_, i) => ({ id: `c${i}`, org: 'o1', updated: NOW - (300 - i) * DAY, lastMessage: NOW - (300 - i) * DAY }));
+    const f = fake([ON], convs);
+    const deps: RetentionDeps = { ...f.deps, remove: async (id, cutoff) => (['c0', 'c1'].includes(id) ? false : f.deps.remove(id, cutoff)) };
+    const r = await purgeExpiredConversations(deps, { limit: 2 });
+    expect(f.deleted).toEqual(['c2', 'c3']);
+    expect(r).toEqual({ deleted: 2, kept: 0, failed: 2 });
+  });
+
+  it('질문을 보내면 대화 준비가 마지막으로 쓴 때를 올린다 — 답을 만드는 동안 지워지지 않게', () => {
+    const prepare = readFileSync('src/lib/assistant/prepare.ts', 'utf8');
+    expect(prepare).toMatch(/from\('conversations'\)\.update\(\{ updated_at: new Date\(\)\.toISOString\(\) \}\)\.eq\('id', conversationId\)/);
+    // 정지·종료한 기관은 건너뛴다
+    expect(readFileSync('src/lib/conversation-retention.ts', 'utf8')).toContain('isStoppedOrgStatus(o.status)');
+  });
+
   it('마지막 메시지를 못 읽거나 지우다 실패한 대화는 남기고 나머지를 이어 간다', async () => {
     const convs = [
       { id: 'x', org: 'o1', updated: NOW - 300 * DAY, lastMessage: NOW - 300 * DAY },

@@ -13,6 +13,7 @@ import { logSecurityEvent } from '@/lib/security-log';
 import { deleteConversationFiles } from '@/lib/generated-files';
 import { deleteConversationAttachments } from '@/lib/attachments/store';
 import { retentionCutoff } from '@/lib/conversation-retention-spec';
+import { isStoppedOrgStatus } from '@/lib/org-status';
 
 /** 한 번(5분)에 지우는 대화 수 — 대화마다 저장소를 지우므로 작게 */
 export const RETENTION_BATCH = 20;
@@ -48,8 +49,9 @@ export async function purgeExpiredConversations(
       const left = limit - out.deleted;
       if (!cutoff || !policy.days || left <= 0) continue;
       let count = 0;
-      for (const id of await deps.listExpired(policy.organizationId, cutoff, left)) {
-        if (Date.now() - started > budget) break;
+      // 넉넉히 읽는다 — 계속 실패하는 대화가 맨 앞(가장 오래된 것)에 남아도 뒤의 대화를 지울 수 있게
+      for (const id of await deps.listExpired(policy.organizationId, cutoff, left * 3)) {
+        if (Date.now() - started > budget || count >= left) break;
         try {
           const last = await deps.lastMessageAt(id);
           if (last && Date.parse(last) >= Date.parse(cutoff)) {
@@ -82,10 +84,12 @@ export function retentionDeps(): RetentionDeps {
     async listPolicies() {
       const { data, error } = await supabaseAdmin
         .from('organizations')
-        .select('id, conversation_retention_days, conversation_retention_since')
+        .select('id, status, conversation_retention_days, conversation_retention_since')
         .not('conversation_retention_days', 'is', null);
       if (error) throw error;
-      return ((data ?? []) as { id: string; conversation_retention_days: number | null; conversation_retention_since: string | null }[])
+      // 정지·종료한 기관은 건너뛴다 — 직원이 들어와 내용을 받아 둘 수 없는 동안 지우지 않는다
+      return ((data ?? []) as { id: string; status: string | null; conversation_retention_days: number | null; conversation_retention_since: string | null }[])
+        .filter((o) => !isStoppedOrgStatus(o.status))
         .map((o) => ({ organizationId: o.id, days: o.conversation_retention_days, since: o.conversation_retention_since }));
     },
     async listExpired(organizationId, cutoff, limit) {
@@ -116,7 +120,7 @@ export function retentionDeps(): RetentionDeps {
       if (error) throw error;
     },
     async remove(conversationId, cutoff) {
-      // 지우기 직전에 다시 본다 — 그 사이 쓰인 대화의 파일을 지우지 않게
+      // 지우기 직전에 다시 본다 — 그 사이 쓰인 대화(질문을 보내면 대화 준비가 이 칸을 지금으로 올린다)의 파일을 지우지 않게
       const still = await supabaseAdmin.from('conversations').select('id').eq('id', conversationId).lt('updated_at', cutoff).maybeSingle();
       if (still.error || !still.data) return false;
       // DB 연쇄 삭제는 저장소를 지우지 않는다 — 만든 파일·첨부를 먼저(직원이 직접 지울 때와 같은 순서)
