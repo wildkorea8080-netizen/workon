@@ -78,6 +78,8 @@ describe('화면 연결', () => {
     expect(ui).toContain('reportHeadingId(');
     expect(ui).toContain('isReportLike(');
     expect(ui).toContain('ANSWER_MARKDOWN_COMPONENTS');
+    // 긴 코드 줄은 줄을 바꾼다(창이 옆으로 밀리지 않게)
+    expect(ui).toMatch(/pre: [^\n]*whitespace-pre-wrap/);
     expect(ui).not.toMatch(/instanceof Error \? /);
     expect(ui).not.toMatch(/#003087|bg-blue-|text-blue-/);
   });

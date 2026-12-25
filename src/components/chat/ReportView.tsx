@@ -42,6 +42,8 @@ export function ReportView({ content, exportSlot, onClose }: { content: string; 
     h1: heading('h1', 'mb-3 mt-6 text-xl font-bold first:mt-0'),
     h2: heading('h2', 'mb-2 mt-6 border-b border-slate-200 pb-1 text-lg font-bold'),
     h3: heading('h3', 'mb-1.5 mt-4 text-base font-semibold'),
+    // 긴 계산식·코드 줄이 창을 옆으로 밀지 않게 줄을 바꾼다(운영 화면에서 찾음 — 본문 전체에 가로 스크롤이 생겼다)
+    pre: ({ children }) => <pre className="my-3 whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-xs leading-6">{children}</pre>,
   };
 
   const go = (index: number) => {
