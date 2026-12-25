@@ -1,6 +1,7 @@
 import OrganizationManager from '@/components/admin/OrganizationManager';
 import OrgApiKeysPanel from '@/components/admin/OrgApiKeysPanel';
 import DormantLockPanel from '@/components/admin/DormantLockPanel';
+import ConversationRetentionPanel from '@/components/admin/ConversationRetentionPanel';
 import OrgSsoPanel from '@/components/admin/OrgSsoPanel';
 import OrgSsoLinkPanel from '@/components/admin/OrgSsoLinkPanel';
 import OrgWritingGuidePanel from '@/components/admin/OrgWritingGuidePanel';
@@ -15,6 +16,7 @@ export default function AdminOrganizationPage() {
       <OrgWritingGuidePanel />
       <BudgetAlertsPanel />
       <DormantLockPanel />
+      <ConversationRetentionPanel />
       <WebSearchPanel />
       <OrgSsoPanel />
       <OrgSsoLinkPanel />

@@ -60,6 +60,9 @@ export type SecurityEventType =
   | 'user_reactivated'
   | 'user_dormant_locked'
   | 'dormant_lock_changed'
+  /** 대화 보관 기간(0147) — 설정 바꾸기 / 기간이 지나 자동으로 지움(기관마다 지운 수) */
+  | 'conversation_retention_changed'
+  | 'conversations_auto_deleted'
   /** 기관 SSO(OIDC) 설정 바꾸기 (0107) */
   | 'org_sso_changed'
   /** (0141) 그룹웨어 링크 로그인 설정·키 / 처음 온 직원 자동 등록(대기 부서) / 자동으로 만든 계정 */

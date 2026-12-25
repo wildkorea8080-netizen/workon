@@ -8,6 +8,7 @@ import { useSession } from 'next-auth/react';
 import { isImeComposing } from '@/lib/ime';
 import { MAX_CONVERSATION_TITLE } from '@/lib/conversation-title';
 import { actionErrorText, emptyListText, fetchOkJson, requestJson, serverErrorText } from '@/lib/ok-json';
+import { retentionNotice } from '@/lib/conversation-retention-spec';
 import { latestGate } from '@/lib/latest-request';
 import { searchActive, SEARCH_FAILED } from './conversation-search-ui';
 import { splitPinned } from '@/lib/conversation-pin';
@@ -71,6 +72,13 @@ export default function Sidebar({
   const [loading, setLoading] = useState(true);
   // 목록을 못 읽은 것 — '대화가 없습니다'와 가른다(2026-11-20). 앞서 읽은 목록은 그대로 둔다
   const [unread, setUnread] = useState(false);
+  // 기관이 대화 보관 기간(0147)을 켰으면 그 안내 — 못 읽으면 보이지 않는다(안내일 뿐 지우기는 서버가 한다)
+  const [retentionDays, setRetentionDays] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetchOkJson<{ data?: { days?: number | null } }>('/api/my/conversation-retention').then((r) => { if (active) setRetentionDays(r?.data?.days ?? null); });
+    return () => { active = false; };
+  }, []);
   const [searchTerm, setSearchTerm] = useState('');
   // 두 글자 이상이면 내 모든 대화의 제목·내용을 서버에서 찾는다(2026-11-28) — null = 아직 결과 없음
   const [searchHits, setSearchHits] = useState<SearchHit[] | null>(null);
@@ -346,6 +354,7 @@ export default function Sidebar({
             className="w-full bg-[#FAFBFD] border border-[#E7E9F1] text-slate-800 placeholder-slate-400 pl-8 pr-3 py-2 rounded-lg text-xs focus:border-ws-accent-text focus:outline-none focus:ring-2 focus:ring-ws-accent-text/20"
           />
         </div>
+        {retentionNotice(retentionDays) && <p className="mt-1 text-[11px] leading-snug text-amber-700">{retentionNotice(retentionDays)}</p>}
         {/* 여러 개 지우기 — 고르는 동안은 대화를 열지 않고 누르면 고른다 */}
         {!choosing ? (
           filtered.length > 0 && (

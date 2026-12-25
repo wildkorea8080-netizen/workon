@@ -22,6 +22,8 @@ export const SECURITY_EVENT_LABELS: Record<string, string> = {
   user_reactivated: '계정 다시 사용(관리자)',
   user_dormant_locked: '장기 미접속으로 사용 중지(자동)',
   dormant_lock_changed: '장기 미접속 잠금 설정 바꾸기(관리자)',
+  conversation_retention_changed: '대화 보관 기간 설정 바꾸기(관리자)',
+  conversations_auto_deleted: '보관 기간이 지난 대화 지움(자동)',
   org_sso_changed: '기관 SSO 설정 바꾸기(관리자)',
   org_sso_link_changed: '그룹웨어 링크 로그인 설정 바꾸기(관리자)',
   org_sso_link_key_created: '그룹웨어 링크 키 만들기(관리자)',
