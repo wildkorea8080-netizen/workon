@@ -76,7 +76,7 @@ describe('잇기', () => {
   it('대화 라우트만 지침을 읽어 넘기고, 못 읽으면 지침 없이 답하며 운영 기록에 남긴다', () => {
     expect(route).toContain('personalInstructions = await readChatInstructions(session.user.id);');
     expect(route).toMatch(/catch \(err\) \{\s*await logSystem\(/);
-    expect(route).toContain("prepareTurn(session, body, personalInstructions ? { personalInstructions } : {})");
+    expect(route).toContain("prepareTurn(session, body, { clarifyFirst: true, ...(personalInstructions ? { personalInstructions } : {}) })");
     for (const f of ['src/lib/apps/run-as.ts', 'src/lib/org-api/chat.ts']) expect(readFileSync(f, 'utf8')).not.toContain('personalInstructions');
   });
   it('입력형 앱 실행에는 붙이지 않는다 — 시스템 프롬프트 맨 끝', () => {

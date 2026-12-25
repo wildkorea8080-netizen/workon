@@ -54,7 +54,7 @@ describe('연결된 자리', () => {
   it('대화 준비가 대화·입력형 앱 모두에 작성자·기관 정보를 싣는다(못 읽으면 없이)', () => {
     const prepare = read('src/lib/assistant/prepare.ts');
     expect(prepare).toContain('const writer = await writerContext(actor.userId, actor.departmentId).catch(() => null);');
-    expect(prepare).toContain('writerContextAddendum(writer), !definition.value && personalInstructions');
+    expect(prepare).toContain('writerContextAddendum(writer), clarifyAddendum(clarifyFirst, Boolean(definition.value)), !definition.value && personalInstructions');
     expect(read('src/lib/writer-context.ts')).toContain('return null;');
   });
   it('마이그레이션 0142', () => {

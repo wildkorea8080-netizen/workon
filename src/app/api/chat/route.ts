@@ -34,7 +34,8 @@ export async function POST(request: NextRequest) {
     } catch (err) {
       await logSystem({ level: 'warning', category: 'database', message: '답변 지침을 읽지 못해 지침 없이 답했습니다', details: { code: (err as { code?: string })?.code ?? 'unknown' } });
     }
-    const prepared = await prepareTurn(session, body, personalInstructions ? { personalInstructions } : {});
+    // 긴 문서를 쓰기 전에 되묻기(2026-12-25)는 이 화면의 대화에만 켠다 — 기관 API·예약·연동은 되물을 사람이 없다
+    const prepared = await prepareTurn(session, body, { clarifyFirst: true, ...(personalInstructions ? { personalInstructions } : {}) });
     if (!prepared.ok) {
       // 능력 preflight 거절(참고 문서를 불러오지 못함 등)은 화면이 버튼을 고르도록 error.code에 싣는다.
       // 다른 거절은 지금 모양({ message, details }) 그대로

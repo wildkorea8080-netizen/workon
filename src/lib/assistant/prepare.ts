@@ -31,6 +31,7 @@ import { instructionsAddendum } from '@/lib/chat-instructions-spec';
 import { readWriterContext } from '@/lib/writer-context';
 import { writerContextAddendum, type WriterContext } from '@/lib/writer-context-spec';
 import { todayAddendum } from '@/lib/today-prompt';
+import { clarifyAddendum } from '@/lib/clarify-prompt';
 import { HistoryReadError, loadHistoryInfo } from './history';
 import { QUESTION_MAX_CHARS, questionLength, questionTooLongMessage } from '@/lib/chat-limits';
 import { validateAppDefinition, renderAppInput, appOutputInstruction, appLookupAgentIds, APP_MAX_FILES } from '@/lib/apps/definition';
@@ -126,7 +127,7 @@ export async function prepareTurn(
    * 사용량 예약(0122) — 시험이 바꿔 끼운다. 내 답변 지침(0140) — 대화 라우트만 넘긴다(입력형 앱 실행에는 붙이지 않음).
    * 작성자·기관 정보(0142) — 대화·입력형 앱 모두에 싣는다(기관 이름·부서·이름·직위·연락처·기관 공통 작성 지침). 시험이 바꿔 끼운다
    */
-  { reservationIo, personalInstructions, writerContext = readWriterContext }: { reservationIo?: ReservationIo; personalInstructions?: string; writerContext?: (userId: string, departmentId: string) => Promise<WriterContext | null> } = {},
+  { reservationIo, personalInstructions, clarifyFirst, writerContext = readWriterContext }: { reservationIo?: ReservationIo; personalInstructions?: string; /** 긴 문서를 쓰기 전에 되묻기 — 대화 화면만 켠다(`clarify-prompt.ts`) */ clarifyFirst?: boolean; writerContext?: (userId: string, departmentId: string) => Promise<WriterContext | null> } = {},
 ): Promise<PrepareOutcome> {
   const { agent_id, message: rawMessage, conversation_id, images, attachment_ids } = body;
   // '문서 없이 일반 답변 받기'. 정확히 true일 때만 — 다른 값으로 문서 찾기가 꺼지면 안 된다
@@ -458,7 +459,7 @@ export async function prepareTurn(
   const { tools } = toolsFor(capabilities, ctx);
   // 작성자·기관 정보(0142) — 못 읽으면 정보 없이(대화를 멈추지 않는다)
   const writer = await writerContext(actor.userId, actor.departmentId).catch(() => null);
-  const systemPrompt = buildSystemPrompt(agent.system_prompt, [...prepared.map((p, i) => (definition.value && capabilities[i]?.id === 'web_search' ? undefined : p.systemAddendum)), definition.value ? appOutputInstruction(definition.value) : undefined, todayAddendum(), writerContextAddendum(writer), !definition.value && personalInstructions ? instructionsAddendum(personalInstructions) : undefined]);
+  const systemPrompt = buildSystemPrompt(agent.system_prompt, [...prepared.map((p, i) => (definition.value && capabilities[i]?.id === 'web_search' ? undefined : p.systemAddendum)), definition.value ? appOutputInstruction(definition.value) : undefined, todayAddendum(), writerContextAddendum(writer), clarifyAddendum(clarifyFirst, Boolean(definition.value)), !definition.value && personalInstructions ? instructionsAddendum(personalInstructions) : undefined]);
   const messages: PreparedTurn['messages'] = [...history, { role: 'user', content: buildUserContent(message + fileContext, attachedImages) }];
 
   // 앱 실행의 사용량 예약(0122) — 많으면 쓸 금액을 금액 한도에 예약하고, 모자라면 도중에 멈추지 않도록 시작하지 않는다(맨 끝 — 앞의 거절이 예약을 남기지 않게)
