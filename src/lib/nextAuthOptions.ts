@@ -15,7 +15,7 @@ import { logSystem } from '@/lib/logger';
 import { passwordLoginBlocked } from '@/lib/sso-only';
 import { SSO_ONLY } from '@/lib/org-sso-spec';
 import { otpGate, otpGateDeps } from '@/lib/otp-gate';
-import { OTP_INVALID, OTP_REQUIRED } from '@/lib/otp-spec';
+import { OTP_BUSY, OTP_INVALID, OTP_REQUIRED } from '@/lib/otp-spec';
 
 export const authOptions: AuthOptions = {
   providers: [
@@ -46,6 +46,8 @@ export const authOptions: AuthOptions = {
           const gate = await otpGate(otpGateDeps(), user.id, credentials.otp);
           if (gate === 'pass') return;
           if (gate === 'required') throw new Error(OTP_REQUIRED);
+          // 방금 확인한 계정 — 동시에 여러 숫자를 보내는 것을 막는다(실패로 세지 않는다)
+          if (gate === 'busy') throw new Error(OTP_BUSY);
           if (gate === 'invalid') {
             await noteSignInFailure(throttle, 'user', credentials.email, ip);
             await record('login_failed', user);
@@ -77,8 +79,6 @@ export const authOptions: AuthOptions = {
             throw new Error(AUTH_UNAVAILABLE);
           }
           if (local) {
-            await secondFactor({ id: local.id, departmentId: local.departmentId ?? null });
-            await noteSignInSuccess(throttle, 'user', credentials.email);
             // 기관 SSO 전용(0109) — 직원은 기관 계정으로만. 비밀번호가 맞아도 막는다(관리자는 그대로)
             if (await passwordLoginBlocked(local)) {
               await record('login_rejected', { id: local.id, departmentId: local.departmentId ?? null });
@@ -89,6 +89,9 @@ export const authOptions: AuthOptions = {
               await record('login_rejected', { id: local.id, departmentId: local.departmentId ?? null });
               throw new Error(ACCOUNT_DORMANT);
             }
+            // 계정 상태를 본 뒤 둘째 확인 → 실패 기록 지우기(막힌 계정에 '비밀번호 맞음·2단계 인증 씀'을 드러내지 않게)
+            await secondFactor({ id: local.id, departmentId: local.departmentId ?? null });
+            await noteSignInSuccess(throttle, 'user', credentials.email);
             await record('login', { id: local.id, departmentId: local.departmentId ?? null });
           } else if (authError && isAuthUnavailable(authError)) {
             // Auth가 지금 확인하지 못한 것은 틀린 비밀번호가 아니다(2026-11-20) — 실패로 세지 않는다(세면 계정·사무실 IP가 잠긴다)
@@ -100,9 +103,8 @@ export const authOptions: AuthOptions = {
           }
           return local;
         }
-        // 비밀번호는 맞았다 — 둘째 확인(2단계 인증을 켠 계정만) 뒤 실패 기록을 지운다(소속 확인은 아래에서 따로)
-        await secondFactor({ id: authData.user.id, departmentId: null });
-        await noteSignInSuccess(throttle, 'user', credentials.email);
+        // 비밀번호는 맞았다. 실패 기록은 **이 기관의 직원으로 확인되고 둘째 확인까지 지난 뒤에** 지운다(2026-12-25) —
+        // 예전엔 여기서 바로 지워, users 행이 없는 Auth 계정(같은 이메일)으로 로그인해 그 이메일의 실패 수를 0으로 돌릴 수 있었다
 
         // 소속·역할은 users 행만 정한다(2026-11-12, `sign-in-user.ts`) — 행이 없거나 부서가 비면 들이지 않는다.
         // 예전에는 가장 오래된 부서(어느 기관이든)를 배정해 행을 만들었다(공개 가입 → 첫 기관 직원).
@@ -134,6 +136,8 @@ export const authOptions: AuthOptions = {
           await record('login_rejected', { id: authUser.id, departmentId: decision.departmentId });
           throw new Error(ACCOUNT_DORMANT);
         }
+        await secondFactor({ id: authUser.id, departmentId: decision.departmentId });
+        await noteSignInSuccess(throttle, 'user', credentials.email);
         await record('login', { id: authUser.id, departmentId: decision.departmentId });
 
         return {

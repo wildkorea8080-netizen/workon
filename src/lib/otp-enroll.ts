@@ -1,7 +1,7 @@
 // src/lib/otp-enroll.ts
 // 2단계 인증(0148) 등록·켜기·끄기·관리자 풀기. 라우트는 이 파일의 결과(상태 코드·안내 글)를 그대로 돌려준다.
 //
-// - 등록 시작: 새 키를 만들어 **암호화해** 두고(아직 켜지 않음) 키·인증 앱 주소·QR을 한 번 돌려준다. 다시 시작하면 앞 키는 버린다.
+// - 등록 시작: 지금 비밀번호를 확인한 뒤 새 키를 만들어 **암호화해** 두고(아직 켜지 않음) 키·인증 앱 주소·QR을 한 번 돌려준다. 다시 시작하면 앞 키는 버린다.
 // - 켜기: 그 키로 만든 숫자를 한 번 맞혀야 켠다(인증 앱에 제대로 들어갔는지).
 // - 끄기: 지금 비밀번호와 인증 숫자 둘 다. 틀리면 로그인 실패로 센다(열린 화면을 주운 사람이 끄지 못하게).
 // - 관리자 풀기: 휴대폰을 잃은 직원 — 칸 셋을 비운다.
@@ -14,13 +14,13 @@ import { noteSignInFailure, signInAllowed, throttleDeps } from '@/lib/sign-in-th
 import { passwordChangeDeps } from '@/lib/password-change';
 import { LOCKED_MESSAGE } from '@/lib/sign-in-lock-spec';
 import { checkOtpCode, otpGateDeps } from '@/lib/otp-gate';
-import { OTP_INVALID_MESSAGE, OTP_ISSUER } from '@/lib/otp-spec';
+import { OTP_BUSY_MESSAGE, OTP_INVALID_MESSAGE, OTP_ISSUER } from '@/lib/otp-spec';
 import { generateTotpSecret, otpauthUri } from '@/lib/totp';
 
 export type OtpFail = { ok: false; status: number; message: string };
 const fail = (status: number, message: string): OtpFail => ({ ok: false, status, message });
 const UNREAD = fail(503, '지금 2단계 인증 정보를 확인하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
-const CLEARED = { totp_secret: null, totp_enabled_at: null, totp_last_step: null };
+const CLEARED = { totp_secret: null, totp_enabled_at: null, totp_last_step: null, totp_try_ms: null };
 
 export async function otpStatus(userId: string): Promise<{ ok: true; enabled: boolean; enabledAt: string | null } | OtpFail> {
   const { data, error } = await supabaseAdmin.from('users').select('totp_enabled_at').eq('id', userId).maybeSingle();
@@ -29,10 +29,13 @@ export async function otpStatus(userId: string): Promise<{ ok: true; enabled: bo
   return { ok: true, enabled: Boolean(at), enabledAt: at };
 }
 
-export async function startOtpSetup(userId: string, account: string): Promise<{ ok: true; secret: string; uri: string; qr: string } | OtpFail> {
+/** 등록 시작 — 지금 비밀번호를 다시 확인한다(열린 화면을 주운 사람이 자기 인증 앱을 등록해 본인을 잠그지 못하게) */
+export async function startOtpSetup(userId: string, account: string, password: unknown, ip: string | null): Promise<{ ok: true; secret: string; uri: string; qr: string } | OtpFail> {
   const status = await otpStatus(userId);
   if (!status.ok) return status;
   if (status.enabled) return fail(409, '이미 2단계 인증을 쓰고 있습니다. 바꾸려면 먼저 끈 뒤 다시 등록해 주세요.');
+  const who = await verifyPassword(userId, password, ip);
+  if (!who.ok) return who;
   const secret = generateTotpSecret();
   let stored: string;
   try {
@@ -95,7 +98,10 @@ export async function disableOtp(userId: string, input: { password: unknown; cod
   const who = await verifyPassword(userId, input.password, ip);
   if (!who.ok) return who;
   let matched: boolean;
-  try { matched = await checkOtpCode(deps, userId, state, input.code); } catch { return UNREAD; }
+  try {
+    if (!(await deps.claimTry(userId))) return fail(429, OTP_BUSY_MESSAGE);
+    matched = await checkOtpCode(deps, userId, state, input.code);
+  } catch { return UNREAD; }
   if (!matched) {
     await noteSignInFailure(throttleDeps(), 'user', who.email, ip);
     return fail(400, OTP_INVALID_MESSAGE);

@@ -8,7 +8,7 @@ import { DEFAULT_BRANDING, useBranding } from '@/lib/use-branding';
 import { themeStyle } from '@/lib/theme-color';
 import { ACCOUNT_DORMANT, ACCOUNT_LOCKED, DORMANT_MESSAGE, IP_LOCKED, IP_LOCKED_MESSAGE, LOCKED_MESSAGE } from '@/lib/sign-in-lock-spec';
 import { AUTH_UNAVAILABLE, AUTH_UNAVAILABLE_MESSAGE } from '@/lib/auth-unavailable';
-import { OTP_INVALID, OTP_INVALID_MESSAGE, OTP_REQUIRED, OTP_REQUIRED_MESSAGE } from '@/lib/otp-spec';
+import { OTP_BUSY, OTP_BUSY_MESSAGE, OTP_INVALID, OTP_INVALID_MESSAGE, OTP_REQUIRED, OTP_REQUIRED_MESSAGE } from '@/lib/otp-spec';
 import { SSO_ONLY, SSO_ONLY_MESSAGE, ssoErrorMessage } from '@/lib/org-sso-spec';
 
 /**
@@ -54,9 +54,10 @@ export default function LoginForm({ slug, themeColor, ssoLabel, ssoOnly = false 
       setOtp('');
       return;
     }
-    if (res?.error === OTP_INVALID) {
+    if (res?.error === OTP_INVALID || res?.error === OTP_BUSY) {
+      setOtpNeeded(true);
       setOtp('');
-      setMessage(OTP_INVALID_MESSAGE);
+      setMessage(res.error === OTP_BUSY ? OTP_BUSY_MESSAGE : OTP_INVALID_MESSAGE);
       return;
     }
     if (res?.error) {

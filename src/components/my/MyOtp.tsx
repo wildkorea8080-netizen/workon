@@ -42,10 +42,11 @@ export default function MyOtp() {
 
   const start = () => flight.run('start', async () => {
     setMsg(null);
-    const r = await requestJson('/api/my/otp/setup', { method: 'POST' });
-    if (!r.ok) { setMsg({ ok: false, text: serverErrorText(r.body, '등록을 시작하지 못했습니다.') }); return; }
-    setSetup((r.body as { data: Setup }).data);
-    setCode('');
+    const r = await requestJson('/api/my/otp/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+    const data = (r.body as { data?: Setup } | null)?.data;
+    if (!r.ok || !data?.secret || !data.qr) { setMsg({ ok: false, text: serverErrorText(r.body, '등록을 시작하지 못했습니다.') }); return; }
+    setSetup(data);
+    setCode(''); setPassword('');
   });
 
   const enable = () => flight.run('enable', async () => {
@@ -83,7 +84,8 @@ export default function MyOtp() {
             켜면 로그인할 때 비밀번호 뒤에 휴대폰 인증 앱(구글 OTP, Microsoft Authenticator 등)의 6자리 숫자를 한 번 더 입력합니다.
             휴대폰을 잃거나 바꾸면 기관 관리자가 풀어 줍니다.
           </p>
-          <button type="button" onClick={start} disabled={busy} className={`mt-3 ${BUTTON}`}>{busy ? '준비하는 중…' : '2단계 인증 켜기'}</button>
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" placeholder="지금 비밀번호(본인 확인)" aria-label="지금 비밀번호" className={`mt-3 ${INPUT}`} />
+          <button type="button" onClick={start} disabled={busy || !password} className={`mt-2 ${BUTTON}`}>{busy ? '준비하는 중…' : '2단계 인증 켜기'}</button>
         </>
       )}
 

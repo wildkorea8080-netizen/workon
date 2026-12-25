@@ -64,6 +64,7 @@ function deps(state: OtpState | 'unavailable', over: Partial<OtpGateDeps> = {}) 
   let last = state === 'unavailable' ? null : state.lastStep;
   const d: OtpGateDeps = {
     read: async () => state,
+    claimTry: async () => true,
     claimStep: async (_id, step) => { if (last !== null && step <= last) return false; last = step; claimed.push(step); return true; },
     now: () => NOW,
     ...over,
@@ -97,6 +98,16 @@ describe('로그인의 둘째 확인', () => {
     expect(await checkOtpCode({ ...deps(ON).d, claimStep: async () => false }, 'u', ON, '005924')).toBe(false);
   });
 
+  it('방금 확인한 계정은 busy — 숫자를 보지 않는다(동시에 여러 숫자를 보내 실패 잠금을 건너뛰지 못하게)', async () => {
+    const d = deps(ON, { claimTry: async () => false });
+    expect(await otpGate(d.d, 'u', '005924')).toBe('busy');
+    expect(d.claimed).toEqual([]);
+    // 숫자가 없으면 차례를 쓰지 않는다
+    let tries = 0;
+    expect(await otpGate(deps(ON, { claimTry: async () => { tries += 1; return true; } }).d, 'u', undefined)).toBe('required');
+    expect(tries).toBe(0);
+  });
+
   it('계정을 못 읽거나 키가 없거나 적다가 실패하면 통과시키지 않는다(unavailable)', async () => {
     expect(await otpGate(deps('unavailable').d, 'u', '005924')).toBe('unavailable');
     expect(await otpGate(deps(ON, { read: async () => { throw new Error('db'); } }).d, 'u', '005924')).toBe('unavailable');
@@ -119,6 +130,9 @@ describe('연결', () => {
     expect(gates[0]).toBeLessThan(clears[0]);
     expect(gates[1]).toBeLessThan(clears[1]);
     expect(clears[0]).toBeLessThan(gates[1]);
+    // Auth 길: 실패 기록은 이 기관 직원으로 확인된 뒤에만 지운다(users 행이 없는 같은 이메일의 Auth 계정이 실패 수를 0으로 돌리지 못하게)
+    expect(src.indexOf('const decision = decideSignIn(existingUser ?? null')).toBeLessThan(clears[1]);
+    expect(src).toMatch(/gate === 'busy'\) throw new Error\(OTP_BUSY\)/);
     // 틀린 숫자는 로그인 실패로 세고, 숫자가 필요하다는 것은 세지 않는다
     const fn = src.slice(src.indexOf('const secondFactor'), src.indexOf('const lock = await signInLock'));
     expect(fn).toMatch(/'invalid'[\s\S]*noteSignInFailure[\s\S]*OTP_INVALID/);
@@ -138,7 +152,7 @@ describe('연결', () => {
 
   it('마이그레이션 0148 — 칸 셋과 켠 계정에는 키가 있어야 한다는 CHECK', () => {
     const sql = read('supabase/migrations/0148_user_totp.sql');
-    for (const c of ['totp_secret', 'totp_enabled_at', 'totp_last_step']) expect(sql).toContain(c);
+    for (const c of ['totp_secret', 'totp_enabled_at', 'totp_last_step', 'totp_try_ms']) expect(sql).toContain(c);
     expect(sql).toContain('totp_enabled_at IS NULL OR totp_secret IS NOT NULL');
   });
 
@@ -149,6 +163,8 @@ describe('연결', () => {
     const enable = read('src/app/api/my/otp/enable/route.ts');
     const mine = read('src/app/api/my/otp/route.ts');
     for (const r of [setup, enable, mine]) { expect(r).toContain('getServerAuthSession'); expect(r).toContain('isImpersonating'); }
+    // 등록 시작도 지금 비밀번호를 확인한다
+    expect(lib).toMatch(/startOtpSetup[\s\S]*?verifyPassword\(userId, password, ip\)/);
     // 끄기는 지금 비밀번호와 인증 숫자 둘 다
     expect(lib).toMatch(/disableOtp[\s\S]*verifyPassword[\s\S]*checkOtpCode/);
     for (const t of ['otp_enabled', 'otp_disabled', 'otp_reset_by_admin'] as const) expect(SECURITY_EVENT_LABELS[t]).toBeTruthy();

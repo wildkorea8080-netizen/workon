@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   auth: { data: { user: null }, error: { status: 400, message: 'Invalid login credentials' } } as { data: { user: unknown }; error: unknown },
   usersRow: null as unknown,
   otp: { enabled: false, secret: null, lastStep: null } as unknown,
+  tryOk: true,
   failures: [] as string[], successes: [] as string[], records: [] as string[],
 }));
 
@@ -32,12 +33,12 @@ vi.mock('@/lib/dormant-lock', () => ({ dormantDeps: () => ({}), lockIfDormant: a
 vi.mock('@/lib/sso-only', () => ({ passwordLoginBlocked: async () => false }));
 vi.mock('@/lib/otp-gate', async (orig) => ({
   ...(await orig<typeof import('@/lib/otp-gate')>()),
-  otpGateDeps: () => ({ read: async () => state.otp, claimStep: async () => true, now: () => Date.now() }),
+  otpGateDeps: () => ({ read: async () => state.otp, claimTry: async () => state.tryOk, claimStep: async () => true, now: () => Date.now() }),
 }));
 
 import { authOptions } from '@/lib/nextAuthOptions';
 import { AUTH_UNAVAILABLE } from '@/lib/auth-unavailable';
-import { OTP_INVALID, OTP_REQUIRED } from '@/lib/otp-spec';
+import { OTP_BUSY, OTP_INVALID, OTP_REQUIRED } from '@/lib/otp-spec';
 import { generateTotpSecret, totpAt, totpStep } from '@/lib/totp';
 
 const authorize = (otp?: string) =>
@@ -57,6 +58,7 @@ const paths: [string, () => void][] = [
 beforeEach(() => {
   state.usersRow = row;
   state.otp = { enabled: true, secret: SECRET, lastStep: null };
+  state.tryOk = true;
   state.failures = []; state.successes = []; state.records = [];
 });
 
@@ -75,6 +77,13 @@ describe.each(paths)('%s', (_name, use) => {
     expect(state.failures).toEqual(['kim@org.go.kr']);
     expect(state.successes).toEqual([]);
     expect(state.records).toEqual(['login_failed']);
+  });
+
+  it('방금 확인한 계정이면 OTP_BUSY — 맞는 숫자여도 들이지 않고 실패로 세지도 않는다', async () => {
+    state.tryOk = false;
+    await expect(authorize(nowCode())).rejects.toThrow(OTP_BUSY);
+    expect(state.failures).toEqual([]);
+    expect(state.successes).toEqual([]);
   });
 
   it('맞는 숫자면 들어온다', async () => {
