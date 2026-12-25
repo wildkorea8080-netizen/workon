@@ -57,6 +57,7 @@ import { useInFlight } from '@/lib/use-in-flight';
 import { STOP_FAILED, STOPPED_EMPTY_TEXT } from '@/lib/assistant/stop-spec';
 import AnswerRevision from './AnswerRevision';
 import AnswerExport from './AnswerExport';
+import { ReportViewButton } from './ReportView';
 import { insertQuote } from '@/lib/chat-quote';
 import { signalAnswerFinished } from '@/lib/tab-signal';
 import { dayDivider, lastKnownTime, messageTime } from '@/lib/chat-time';
@@ -1273,6 +1274,10 @@ export default function ChatInterface({
             )}
             {msg.appSteps && <AppStepResults steps={msg.appSteps} />}
             {conversationId && msg.role === 'assistant' && !msg.appDraft && <AppResumeLink agentId={selectedAgent.id} conversationId={conversationId} messageId={msg.id} steps={msg.appSteps} inputs={msg.appInputs} />}
+            {/* 긴 답을 보고서 보기로(2026-12-25) — 제목이 셋 이상인 저장된 답·끝난 앱 결과. 흘러나오는 중·오류·거절 안내에는 없다 */}
+            {conversationId && msg.role === 'assistant' && msg.content && !msg.error && !msg.refusal && (msg.savedId || /^[0-9a-f-]{36}$/i.test(msg.id)) && !(isLoading && index === messages.length - 1) && (
+              <ReportViewButton key={`report-${msg.id}`} content={msg.content} />
+            )}
             {/* 일반 대화 답변도 한글 파일로(2026-11-23) — 앱 결과는 아래 큰 칸, 그 밖의 저장된 답은 작은 단추 */}
             {conversationId && msg.role === 'assistant' && msg.savedId && msg.content && !msg.error && !msg.refusal && !(selectedAgent.app_definition || msg.appSteps) && (
               <AnswerExport key={`export-${msg.savedId}`} conversationId={conversationId} messageId={msg.savedId} content={msg.content} revision={msg.revision ?? null} />
